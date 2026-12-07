@@ -20,11 +20,10 @@ export interface CoachRequest {
 
 export interface CoachExplanation {
   headline: string;
-  whatWasGood: string;
-  whatWentWrong: string;
+  idea: string;
   betterMove: string;
-  why: string;
-  watchOutFor: string;
+  principle: string;
+  plan: string;
 }
 
 const URL_KEY = "chesslearn.coachUrl";

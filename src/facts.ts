@@ -277,6 +277,189 @@ export interface MoveFacts {
   hangingAfter: HangingPiece[];
 }
 
+// ---------- Richer position facts (used to explain the chess idea, not just the score) ----------
+
+const sideName = (c: Color, me: Color) => (c === me ? "you" : "your opponent");
+const sideNameCap = (c: Color, me: Color) => (c === me ? "You" : "Your opponent");
+
+/** Opponent pieces (pawns included) that `color` could win: undefended, attacked by a cheaper piece, or attacked more times than defended. */
+export function winnableTargets(chess: Chess, color: Color, onlyFrom?: Square) {
+  const out: { square: Square; type: PieceSymbol; why: string }[] = [];
+  for (const row of chess.board()) {
+    for (const p of row) {
+      if (!p || p.color === color || p.type === "k") continue;
+      const attackers = chess.attackers(p.square, color);
+      if (!attackers.length || (onlyFrom && !attackers.includes(onlyFrom))) continue;
+      const defenders = chess.attackers(p.square, other(color));
+      const cheapest = Math.min(...attackers.map((sq) => PIECE_VALUE[chess.get(sq)!.type] || 100));
+      let why = "";
+      if (!defenders.length) why = "undefended";
+      else if (cheapest < PIECE_VALUE[p.type]) why = "attacked by a cheaper piece";
+      else if (attackers.length > defenders.length) why = `attacked ${attackers.length} times but defended only ${defenders.length === 1 ? "once" : `${defenders.length} times`}`;
+      if (why) out.push({ square: p.square, type: p.type, why });
+    }
+  }
+  return out;
+}
+
+/** Threats made by the piece that just moved to `to` (what it attacks that could be won, or check). */
+function threatNote(after: Chess, to: Square): string | null {
+  const piece = after.get(to);
+  if (!piece) return null;
+  const targets = winnableTargets(after, piece.color, to).filter((t) => {
+    // A target only counts if the moving piece itself can take it without just losing out.
+    const defended = after.attackers(t.square, other(piece.color)).length > 0;
+    return !defended || PIECE_VALUE[t.type] >= PIECE_VALUE[piece.type] || t.why.startsWith("attacked ") ;
+  });
+  const parts = targets.map((t) => `the ${describePiece(t.type, t.square)} (${t.why})`);
+  if (after.inCheck()) parts.unshift("the king (check)");
+  if (!parts.length) return null;
+  const name = PIECE_NAME[piece.type];
+  if (parts.length >= 2) return `the ${name} on ${to} makes a double attack: it hits ${joinList(parts)}. The other side cannot save everything at once.`;
+  return `the ${name} on ${to} attacks ${parts[0]}.`;
+}
+
+/** Play `first` then the line until the captures stop. Returns the capture sequence and the quiet position. */
+function settle(fen: string, line: string[], horizon = 8) {
+  // Follow the line for a few moves (so slow-motion wins like a double attack
+  // are counted), then keep going while captures continue, and stop at the
+  // last capture so the shown line stays short.
+  const chess = new Chess(fen);
+  const played: Move[] = [];
+  for (const uci of line.slice(0, horizon + 4)) {
+    let m: Move;
+    try {
+      m = chess.move(uciToMove(uci));
+    } catch {
+      break;
+    }
+    played.push(m);
+    if (played.length >= horizon && !m.captured && !chess.inCheck()) break;
+  }
+  let lastCapture = -1;
+  played.forEach((m, i) => {
+    if (m.captured) lastCapture = i;
+  });
+  const keep = Math.max(lastCapture + 1, Math.min(2, played.length));
+  const end = new Chess(fen);
+  for (const m of played.slice(0, keep)) end.move(m.san);
+  return { chess: end, played: played.slice(0, keep) };
+}
+
+function pawnFiles(chess: Chess, color: Color): Map<string, Square[]> {
+  const files = new Map<string, Square[]>();
+  for (const row of chess.board()) for (const p of row) {
+    if (p && p.type === "p" && p.color === color) files.set(p.square[0], [...(files.get(p.square[0]) ?? []), p.square]);
+  }
+  return files;
+}
+
+function pawnWeaknesses(chess: Chess, color: Color) {
+  const files = pawnFiles(chess, color);
+  const doubled = [...files.entries()].filter(([, sq]) => sq.length > 1).map(([f, sq]) => ({ file: f, squares: sq }));
+  const isolated: Square[] = [];
+  for (const [f, sq] of files) {
+    const left = String.fromCharCode(f.charCodeAt(0) - 1);
+    const right = String.fromCharCode(f.charCodeAt(0) + 1);
+    if (!files.has(left) && !files.has(right)) isolated.push(...sq);
+  }
+  return { doubled, isolated };
+}
+
+function bishops(chess: Chess, color: Color) {
+  let n = 0;
+  for (const row of chess.board()) for (const p of row) if (p && p.type === "b" && p.color === color) n++;
+  return n;
+}
+
+/** How a capture sequence went, in words: "Bxc6 dxc6: you gave your bishop for their knight". */
+function exchangeFact(fenBefore: string, seq: Move[], me: Color): string | null {
+  const caps = [];
+  for (const m of seq) {
+    if (!m.captured) break;
+    caps.push(m);
+  }
+  if (caps.length < 1) return null;
+  const gave: PieceSymbol[] = [];
+  const got: PieceSymbol[] = [];
+  for (const m of caps) (m.color === me ? got : gave).push(m.captured!);
+  const pts = (l: PieceSymbol[]) => l.reduce((a, t) => a + PIECE_VALUE[t], 0);
+  const name = (l: PieceSymbol[]) => (l.length ? joinList(l.map((t) => `a ${PIECE_NAME[t]}`)) : "nothing");
+  const diff = pts(got) - pts(gave);
+  const line = numberLine(fenBefore, caps.map((m) => m.san));
+  const verdict = diff === 0 ? "an even trade" : diff > 0 ? `you win ${diff} point${diff === 1 ? "" : "s"} of material` : `you lose ${-diff} point${diff === -1 ? "" : "s"} of material`;
+  if (caps.length === 1 && caps[0].color === me) return null; // a plain capture; covered elsewhere
+  return `The captures go ${line}: you win ${name(got)} and lose ${name(gave)}, so ${verdict} (pawn 1, knight/bishop 3, rook 5, queen 9).`;
+}
+
+/** Facts about what changed once the expected exchanges are over: material, pawn structure, bishops. */
+function settledFacts(fenBefore: string, line: string[], me: Color, who: "your move" | "the engine's move"): string[] {
+  const facts: string[] = [];
+  const pre = new Chess(fenBefore);
+  const { chess: end, played } = settle(fenBefore, line);
+  if (!played.length) return facts;
+  const them = other(me);
+  const ex = exchangeFact(fenBefore, played, me);
+  if (ex) facts.push(ex);
+
+  const delta = materialBalance(end, me) - materialBalance(pre, me);
+  const bal = materialBalance(end, me);
+  // For a suggested move only mention material it wins: a pawn "lost" mid-line is usually won back later.
+  if (who === "the engine's move" && delta <= 0) return facts.filter((f) => !f.startsWith("The captures go") || delta === 0);
+  const shown = numberLine(fenBefore, played.map((m) => m.san));
+  if (delta !== 0 || played.some((m) => m.captured)) {
+    facts.push(
+      `Once the expected exchanges are over (${shown}), ${who === "your move" ? "your move has" : "that line has"} ${delta === 0 ? "kept material level with before" : delta > 0 ? `won ${delta} point${delta === 1 ? "" : "s"}` : `lost ${-delta} point${delta === -1 ? "" : "s"}`}; material is then ${bal === 0 ? "level" : bal > 0 ? `${bal} in your favour` : `${-bal} in your opponent's favour`}.`,
+    );
+  }
+
+  for (const c of [them, me] as Color[]) {
+    const was = pawnWeaknesses(pre, c);
+    const now = pawnWeaknesses(end, c);
+    for (const d of now.doubled) {
+      if (!was.doubled.some((w) => w.file === d.file)) {
+        facts.push(`After that, ${sideName(c, me)} ${c === me ? "have" : "has"} doubled pawns on the ${d.file}-file (${d.squares.join(" and ")}): two pawns on one file cannot protect each other and are easier to attack.`);
+      }
+    }
+    const newIso = now.isolated.filter((sq) => !was.isolated.includes(sq));
+    if (newIso.length) facts.push(`After that, ${sideName(c, me)} ${c === me ? "have" : "has"} an isolated pawn on ${joinList(newIso)} (no friendly pawn on the next files to protect it).`);
+  }
+  for (const c of [me, them] as Color[]) {
+    if (bishops(pre, c) === 2 && bishops(end, c) < 2 && bishops(end, other(c)) === 2) {
+      facts.push(`${sideNameCap(c, me)} gave up a bishop, so ${sideName(other(c), me)} now ${c === me ? "has" : "have"} the two bishops (the "bishop pair"), which is a small long-term plus in open positions.`);
+    }
+  }
+  return facts;
+}
+
+/** Development and king safety snapshot, for the opening and early middlegame. */
+function developmentFact(after: Chess, me: Color): string | null {
+  if (after.moveNumber() > 15) return null;
+  const count = (c: Color) => {
+    const home: Square[] = (c === "w" ? ["b1", "c1", "f1", "g1"] : ["b8", "c8", "f8", "g8"]) as Square[];
+    return home.filter((sq) => {
+      const p = after.get(sq);
+      return !(p && p.color === c && (p.type === "n" || p.type === "b"));
+    }).length;
+  };
+  const castled = (c: Color) => {
+    const r = after.getCastlingRights(c);
+    const kingHome = c === "w" ? "e1" : "e8";
+    if (after.get(kingHome as Square)?.type === "k") return r.k || r.q ? "has not castled yet" : "has lost the right to castle";
+    const k = after.board().flat().find((p) => p && p.type === "k" && p.color === c);
+    return k && ["g1", "c1", "g8", "c8", "b1", "b8", "h1", "h8"].includes(k.square) ? "has castled" : "has moved the king";
+  };
+  const them = other(me);
+  return `Development: you have ${count(me)} of 4 knights and bishops off the back rank and your king ${castled(me)}; your opponent has ${count(them)} of 4 out and their king ${castled(them)}.`;
+}
+
+/** Your own next moves in a line (every other move, starting at index `from`). */
+function planFrom(fen: string, line: string[], from: number, n = 2): string | null {
+  const san = lineToSan(fen, line, from + n * 2);
+  const mine = san.filter((_, i) => i >= from && (i - from) % 2 === 0).slice(0, n);
+  return mine.length ? mine.join(", then ") : null;
+}
+
 export function buildMoveFacts(input: MoveFactsInput): MoveFacts {
   const before = new Chess(input.fenBefore);
   const me = before.turn();
@@ -286,21 +469,14 @@ export function buildMoveFacts(input: MoveFactsInput): MoveFacts {
   const move = before.move(uciToMove(input.moveUci));
   const after = before; // `before` now holds the position after the move
   const pre = new Chess(input.fenBefore);
+  const fenAfter = after.fen();
+  const playedBest = input.bestMoveUci === input.moveUci;
 
   facts.push(describeMove(move, "You"));
 
   // Game-ending moves.
   if (after.isCheckmate()) facts.push("This move is checkmate. You won the game.");
   else if (after.isStalemate()) facts.push("This move stalemates your opponent, so the game is a draw.");
-  else if (after.inCheck()) facts.push("This move gives check.");
-
-  // Material right after the move.
-  const balance = materialBalance(after, me);
-  facts.push(
-    balance === 0
-      ? "Counting material (pawn 1, knight/bishop 3, rook 5, queen 9), it is level."
-      : `Counting material (pawn 1, knight/bishop 3, rook 5, queen 9), you are ${balance > 0 ? "ahead" : "behind"} by ${Math.abs(balance)}.`,
-  );
 
   // Pieces left hanging after the move.
   const hangingBefore = new Set(hangingPieces(pre, me).map((h) => h.square));
@@ -328,25 +504,12 @@ export function buildMoveFacts(input: MoveFactsInput): MoveFacts {
     }
   }
 
-  // Missed captures: an opponent piece was free to take and the engine wanted to take it.
-  if (input.bestMoveUci && input.bestMoveUci !== input.moveUci) {
-    const bestTo = input.bestMoveUci.slice(2, 4) as Square;
-    const missed = hangingPieces(pre, them).find((h) => h.square === bestTo);
-    if (missed) {
-      facts.push(
-        `Before your move, the opponent's ${describePiece(missed.type, missed.square)} was ${missed.reason}, and the engine's best move captures it. You did not take it.`,
-      );
-    }
-  }
-
-  // What the move does.
+  // What the move does: development, center, threats.
   if (!after.isCheckmate()) {
-    const notes = moveNotes(after, move).filter((n) => !n.startsWith("captures") && n !== "gives check");
+    const notes = moveNotes(after, move).filter((n) => !n.startsWith("captures") && !n.startsWith("forks") && !n.startsWith("attacks"));
     if (notes.length) facts.push(`Your move ${joinList(notes)}.`);
-    const theirHanging = hangingPieces(after, them).filter((h) => h.attackers.some((a) => a.square === move.to));
-    for (const h of theirHanging) {
-      facts.push(`The opponent's ${describePiece(h.type, h.square)} is now ${h.reason} and your ${PIECE_NAME[move.piece]} can take it.`);
-    }
+    const threat = threatNote(after, move.to);
+    if (threat) facts.push(`After your move, ${threat}`);
   }
   facts.push(...openingFacts(pre, after, move));
 
@@ -356,47 +519,65 @@ export function buildMoveFacts(input: MoveFactsInput): MoveFacts {
     if (rights.k || rights.q) facts.push("Moving your king (without castling) gave up your right to castle.");
   }
 
-  // Opponent's best reply according to the engine.
-  const fenAfter = after.fen();
+  // What happens next: the opponent's most likely reply and its threats.
   const replyLineSan = lineToSan(fenAfter, input.replyLine);
   if (!after.isGameOver() && input.replyLine.length) {
-    const reply = candidateFacts(fenAfter, input.replyLine[0]);
+    const replyPos = new Chess(fenAfter);
+    let reply: Move | null = null;
+    try {
+      reply = replyPos.move(uciToMove(input.replyLine[0]));
+    } catch {
+      reply = null;
+    }
     if (reply) {
-      const notes = reply.notes.length ? `, which ${joinList(reply.notes)}` : "";
-      facts.push(`The engine's best reply for your opponent is ${reply.san}${notes}.`);
+      const took = reply.captured ? `, taking your ${describePiece(reply.captured, reply.to)}` : "";
+      const t = threatNote(replyPos, reply.to);
+      facts.push(`Your opponent's strongest reply is ${reply.san}${took}.${t ? ` After it, ${t}` : ""}`);
     }
-    const m = materialAfterLine(fenAfter, input.replyLine, me);
-    if (m.end !== m.start) {
-      facts.push(
-        `If both sides follow the engine's line after your move (${numberLine(fenAfter, replyLineSan.slice(0, m.plies))}), ${describeMaterialChange(m.end - m.start)} compared with now.`,
-      );
-    }
+    // Settle the exchanges that start with your move.
+    facts.push(...settledFacts(input.fenBefore, [input.moveUci, ...input.replyLine], me, "your move"));
     if (input.afterMate !== undefined && input.afterMate < 0) {
       facts.push(`After your move, your opponent has a forced checkmate in ${-input.afterMate}.`);
     }
   }
 
-  // The engine's preferred move, if different.
+  // The better move, if different, and why it works.
   let bestMoveSan: string | null = null;
   const bestLineSan = lineToSan(input.fenBefore, input.bestLine);
   if (input.bestMoveUci) {
-    const best = candidateFacts(input.fenBefore, input.bestMoveUci);
+    const bestPos = new Chess(input.fenBefore);
+    let best: Move | null = null;
+    try {
+      best = bestPos.move(uciToMove(input.bestMoveUci));
+    } catch {
+      best = null;
+    }
     bestMoveSan = best?.san ?? null;
-    if (best && input.bestMoveUci !== input.moveUci) {
-      const notes = best.notes.length ? `, which ${joinList(best.notes)}` : "";
-      facts.push(`The engine's best move here was ${best.san}${notes}.`);
-      const m = materialAfterLine(input.fenBefore, input.bestLine, me);
-      if (m.end !== m.start) {
-        facts.push(
-          `In the engine's line starting with ${best.san} (${numberLine(input.fenBefore, bestLineSan.slice(0, m.plies))}), ${describeMaterialChange(m.end - m.start)}.`,
-        );
+    if (best && !playedBest) {
+      const missed = best.captured ? hangingPieces(pre, them).find((h) => h.square === best!.to) : undefined;
+      const bits = moveNotes(bestPos, best).filter((n) => !n.startsWith("forks") && !n.startsWith("attacks"));
+      const t = threatNote(bestPos, best.to);
+      facts.push(
+        `A stronger move was ${best.san}${bits.length ? `, which ${joinList(bits)}` : ""}.${t ? ` After ${best.san}, ${t}` : ""}`,
+      );
+      if (missed) {
+        facts.push(`Before your move, the opponent's ${describePiece(missed.type, missed.square)} was ${missed.reason}, and ${best.san} takes it. You did not take it.`);
       }
+      facts.push(...settledFacts(input.fenBefore, input.bestLine, me, "the engine's move").map((f) => `With ${best!.san}: ${f}`));
       if (input.bestMate !== undefined && input.bestMate > 0) {
         facts.push(`You had a forced checkmate in ${input.bestMate} starting with ${best.san}.`);
       }
-    } else if (best) {
-      facts.push("This is the move the engine likes best.");
+      const plan = planFrom(input.fenBefore, input.bestLine, 2);
+      if (plan) facts.push(`In that line your follow-up moves would be ${plan}.`);
     }
+  }
+
+  // A plan from here, and the development picture.
+  if (!after.isGameOver()) {
+    const plan = planFrom(fenAfter, input.replyLine, 1);
+    if (plan) facts.push(`Good next moves for you from here (after the expected reply): ${plan}.`);
+    const dev = developmentFact(after, me);
+    if (dev) facts.push(dev);
   }
 
   return {

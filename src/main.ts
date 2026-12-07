@@ -577,11 +577,10 @@ function renderExplanation(x: CoachExplanation) {
   ai.innerHTML = "";
   ai.append(el("p", "headline", x.headline));
   const sections: [string, string, string][] = [
-    ["👍", "What was good", x.whatWasGood],
-    ["⚠️", "What went wrong", x.whatWentWrong],
+    ["🧠", "The idea", x.idea],
     ["💡", "Better move", x.betterMove],
-    ["🧠", "Why", x.why],
-    ["👀", "Watch out for", x.watchOutFor],
+    ["📌", "Remember", x.principle],
+    ["👀", "Next", x.plan],
   ];
   for (const [icon, title, body] of sections) {
     if (!body || !body.trim()) continue;
