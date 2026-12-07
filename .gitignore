@@ -1,0 +1,7 @@
+node_modules/
+public/stockfish/
+.wrangler/
+.dev.vars
+.env
+.env.local
+*.log

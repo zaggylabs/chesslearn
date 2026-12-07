@@ -1,0 +1,7 @@
+# Cloudflare Pages settings for the website.
+# The built site is committed in dist/ so Cloudflare can serve it without a build step.
+# Run `npm run build` and commit dist/ after changing anything in src/ or index.html.
+# Secrets (ANTHROPIC_API_KEY, ACCESS_CODE) stay in the Cloudflare dashboard.
+name = "chesslearn"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chess Learn: a coach for every move</title>
+    <script type="module" crossorigin src="/assets/index-CjnzIFRu.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C6HPQxzD.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Chess Learn</h1>
+      <p class="tagline">Play a move. Stockfish judges it, and your coach explains it.</p>
+      <button id="settings-btn" class="ghost" type="button">Settings</button>
+    </header>
+
+    <main class="layout">
+      <section class="board-col">
+        <div id="board" class="cg-wrap-outer"></div>
+        <div class="controls">
+          <button id="new-white" type="button">New game as White</button>
+          <button id="new-black" type="button">New game as Black</button>
+          <button id="undo" type="button">Take back</button>
+        </div>
+        <label class="strength">
+          Opponent strength: <strong id="strength-value">3</strong>
+          <input id="strength" type="range" min="0" max="20" value="3" />
+        </label>
+        <p id="status" class="status">Loading the engine…</p>
+      </section>
+
+      <section class="coach-col">
+        <div id="coach" class="card">
+          <h2>Your coach</h2>
+          <p class="muted">Make a move on the board. After each move you'll see whether it was good, what would have been better, and why.</p>
+        </div>
+        <details class="card" id="facts-box">
+          <summary>What the engine found (the facts the coach uses)</summary>
+          <ul id="facts"></ul>
+          <p id="lines" class="mono"></p>
+        </details>
+        <div class="card">
+          <h3>Moves</h3>
+          <ol id="moves" class="moves"></ol>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="settings">
+      <form method="dialog">
+        <h2>Settings</h2>
+        <label>
+          Coach URL (leave empty to use this website's built-in coach)
+          <input id="coach-url" type="url" placeholder="Leave empty, or e.g. http://localhost:8787" />
+        </label>
+        <label>
+          Access code (the ACCESS_CODE secret you set in Cloudflare)
+          <input id="access-code" type="password" autocomplete="off" />
+        </label>
+        <label>
+          Engine depth for judging moves: <strong id="depth-value">14</strong>
+          <input id="depth" type="range" min="8" max="20" value="14" />
+        </label>
+        <div class="row">
+          <button value="cancel" class="ghost">Cancel</button>
+          <button id="settings-save" value="save">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <footer class="footer">
+      Uses <a href="https://stockfishchess.org/">Stockfish</a> (GPL-3.0) via stockfish.js, chess.js and chessground.
+    </footer>
+  </body>
+</html>
