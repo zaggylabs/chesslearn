@@ -609,3 +609,16 @@ cg-board square.premove-dest.oc { background: radial-gradient(transparent 0%, tr
 .facts summary { flex-wrap: wrap; }
 .facts summary::after { order: 2; }
 .facts summary .summary-hint { order: 3; flex-basis: 100%; margin-left: 0; }
+
+/* Dot on the "Daily" link while today's puzzle is unsolved. */
+.nav a.nav-daily { position: relative; }
+.nav a.nav-daily.pending::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mistake);
+}

@@ -14,6 +14,9 @@ import { LESSONS, UNITS, findLesson } from "./curriculum";
 import { doneCount, isDone, markDone, nextLessonId, savedStep, saveStep } from "./progress";
 import { alternatives, blackPieceCount, collectMinMoves, isAccepted, looseBoard, moveToUci, playUci, whiteAgain } from "./puzzle";
 import type { CollectStep, Lesson, Mark, MoveStep, QuizStep, Step, Unit } from "./types";
+import type { DailyPuzzle } from "./dailyPuzzles";
+import { markDailyNav } from "./dailyNav";
+import { bestStreak, currentStreak, dateKey, loadDays, puzzleFor, puzzleNumber, untilTomorrow, updateDay, addDays } from "./daily";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const root = document.getElementById("learn")!;
@@ -92,7 +95,7 @@ function renderPath() {
     heroAction.append(el("span", "hero-next", "You've finished every lesson so far. More are coming!"));
   }
   hero.append(heroText, heroAction);
-  root.append(hero);
+  root.append(hero, dailyCard());
 
   const list = el("ol", "units");
   UNITS.forEach((unit, i) => list.append(unitCard(unit, i + 1, next)));
@@ -168,9 +171,18 @@ function renderLesson(id: string) {
     location.hash = "";
     return;
   }
+  buildLayout("← All lessons", found.unit.title, found.lesson.title);
+  const start = Math.min(savedStep(id), found.lesson.steps.length - 1);
+  state = { unit: found.unit, lesson: found.lesson, step: start, maxStep: start, complete: false };
+  showStep();
+  window.scrollTo({ top: 0 });
+}
+
+/** Board on the left, a panel on the right: shared by lessons and the daily puzzle. */
+function buildLayout(backLabel: string, crumb: string, heading: string, extraClass = "") {
   board?.destroy();
   root.innerHTML = "";
-  root.className = "learn lesson layout";
+  root.className = `learn lesson layout ${extraClass}`.trim();
 
   const boardCol = el("section", "board-col");
   const frame = el("div", "board-frame lesson-frame");
@@ -186,10 +198,10 @@ function renderLesson(id: string) {
   const col = el("section", "coach-col");
   const panel = el("div", "panel lesson-panel");
   const crumbs = el("div", "crumbs");
-  const back = el("a", "back-link", "← All lessons");
+  const back = el("a", "back-link", backLabel);
   back.href = "#/";
-  crumbs.append(back, el("span", "crumb-unit", found.unit.title));
-  const title = el("h2", "lesson-heading", found.lesson.title);
+  crumbs.append(back, el("span", "crumb-unit", crumb));
+  const title = el("h2", "lesson-heading", heading);
   const dots = el("div", "step-dots");
   const body = el("div", "step-body");
   const feedback = el("div", "feedback");
@@ -209,11 +221,6 @@ function renderLesson(id: string) {
     animation: { duration: 220 },
     drawable: { enabled: false, visible: true },
   });
-
-  const start = Math.min(savedStep(id), found.lesson.steps.length - 1);
-  state = { unit: found.unit, lesson: found.lesson, step: start, maxStep: start, complete: false };
-  showStep();
-  window.scrollTo({ top: 0 });
 }
 
 function setStatus(text: string, mode: "turn" | "ok" | "info" | "bad" = "info") {
@@ -302,11 +309,11 @@ function showPosition(fen: string, marks?: Mark[], orientation: "white" | "black
 
 /** Actions row: Back on the left; the rest on the right. */
 function setActions(...buttons: HTMLElement[]) {
-  const s = state!;
+  const s = state;
   const a = ui.actions!;
   a.innerHTML = "";
   const left = el("div", "actions-left");
-  if (s.step > 0) left.append(button("← Back", "ghost", () => goTo(s.step - 1)));
+  if (s && s.step > 0) left.append(button("← Back", "ghost", () => goTo(s.step - 1)));
   const right = el("div", "actions-right");
   right.append(...buttons);
   a.append(left, right);
@@ -322,7 +329,8 @@ function nextButton(label = "Next →"): HTMLButtonElement {
 }
 
 function completeStep() {
-  state!.complete = true;
+  if (!state) return;
+  state.complete = true;
   renderDots();
 }
 
@@ -381,13 +389,22 @@ function legalDests(chess: Chess): Map<Key, Key[]> {
   return dests;
 }
 
-function moveStep(step: MoveStep) {
+/** Lets the daily puzzle reuse the lesson puzzle board with its own scoring and ending. */
+interface MoveHooks {
+  onSolved?: (helped: boolean, mistakes: number, hints: number) => void;
+  onShowAnswer?: () => void;
+  onMistake?: () => void;
+  onHint?: () => void;
+}
+
+function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
   const token = stepToken;
   const chess = new Chess(step.fen);
   const me = chess.turn() === "w" ? "white" : "black";
   const orientation = step.orientation ?? me;
   let ply = 0;
   let mistakes = 0;
+  let hintsUsed = 0;
 
   const yourTurn = () => {
     board!.set({
@@ -408,6 +425,7 @@ function moveStep(step: MoveStep) {
 
   const solved = (helped: boolean) => {
     board!.set({ movable: { color: undefined, dests: new Map() }, check: chess.inCheck() });
+    if (hooks.onSolved) return hooks.onSolved(helped, mistakes, hintsUsed);
     setStatus(helped ? "Solution shown" : "Solved!", "ok");
     setFeedback("ok", helped ? `Here's the answer. ${step.success}` : step.success);
     completeStep();
@@ -415,6 +433,7 @@ function moveStep(step: MoveStep) {
   };
 
   const showAnswer = () => {
+    hooks.onShowAnswer?.();
     const myToken = ++stepToken;
     chess.load(step.fen);
     board!.set({ fen: chess.fen(), lastMove: undefined, movable: { color: undefined, dests: new Map() } });
@@ -433,7 +452,17 @@ function moveStep(step: MoveStep) {
     setTimeout(playNext, 500);
   };
 
-  const hintBtn = button("💡 Hint", "ghost", () => setFeedback("hint", step.hint));
+  // A daily puzzle has a gentle nudge first, then the real hint.
+  const hints = "nudge" in step ? [(step as DailyPuzzle).nudge, step.hint] : [step.hint];
+  const hintBtn = button("💡 Hint", "ghost", () => {
+    const i = Math.min(hintsUsed, hints.length - 1);
+    if (hintsUsed < hints.length) {
+      hintsUsed++;
+      hooks.onHint?.();
+    }
+    setFeedback("hint", hints.length > 1 ? `**Hint ${i + 1} of ${hints.length}:** ${hints[i]}` : hints[i]);
+    if (hintsUsed < hints.length) hintBtn.textContent = "💡 Another hint";
+  });
   const answerBtn = button("Show answer", "ghost", showAnswer);
   setActions(hintBtn, answerBtn);
 
@@ -467,6 +496,7 @@ function moveStep(step: MoveStep) {
           }
           // Wrong: explain, then put the piece back.
           mistakes++;
+          hooks.onMistake?.();
           board!.set({ movable: { color: undefined, dests: new Map() }, check: chess.inCheck() });
           const note = wrongNote(step, chess, m.san, ply === 0 ? step.wrong?.[moveToUci(m)] : undefined);
           setFeedback("bad", mistakes >= 2 && !step.wrong?.[moveToUci(m)] ? `${note}\n\n**Hint:** ${step.hint}` : note);
@@ -593,11 +623,153 @@ function finishLesson() {
   p.append(row);
 }
 
+// ---------- Daily puzzle ----------
+
+function prettyDate(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+}
+
+function todayStatus() {
+  const today = dateKey();
+  const puzzle = puzzleFor(today);
+  const days = loadDays();
+  const rec = days[today]?.id === puzzle.id ? days[today] : undefined;
+  return { today, puzzle, days, rec, streak: currentStreak(days, today), best: bestStreak(days) };
+}
+
+/** Card on the path page that leads to today's puzzle. */
+function dailyCard(): HTMLElement {
+  const { today, puzzle, rec, streak } = todayStatus();
+  const a = el("a", `panel daily-card${rec?.solved ? " solved" : ""}`);
+  a.href = "#/daily";
+  const icon = el("span", "daily-icon", rec?.solved ? "✓" : "🧩");
+  const text = el("div", "daily-card-text");
+  text.append(
+    el("p", "eyebrow", `Daily puzzle #${puzzleNumber(today)}`),
+    el("h3", "daily-card-title", rec?.solved ? "Today's puzzle is solved. Nice!" : `Today: ${puzzle.theme}`),
+    el("p", "unit-blurb", rec?.solved ? `A new one arrives in ${untilTomorrow()}.` : "One short puzzle a day. Solve it to keep your streak going."),
+  );
+  const fire = el("div", `streak-pill${streak ? "" : " zero"}`);
+  fire.append(el("span", "streak-flame", "🔥"), el("span", "streak-num", String(streak)));
+  fire.title = `${streak}-day streak`;
+  a.append(icon, text, fire);
+  return a;
+}
+
+/** Streak count, best streak, and the last 7 days as little squares. */
+function streakBox(): HTMLElement {
+  const { today, days, streak, best } = todayStatus();
+  const box = el("div", "streak-box");
+  const main = el("div", "streak-main");
+  main.append(el("span", "streak-flame big", "🔥"));
+  const nums = el("div");
+  nums.append(el("div", "streak-big", `${streak} day${streak === 1 ? "" : "s"}`), el("div", "streak-sub", `streak · best ${best}`));
+  main.append(nums);
+  const week = el("div", "week");
+  for (let i = 6; i >= 0; i--) {
+    const key = addDays(today, -i);
+    const r = days[key];
+    const [y, m, d] = key.split("-").map(Number);
+    const label = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "narrow" });
+    const cell = el("div", "day");
+    const sq = el("span", "day-sq", r?.solved ? (r.clean ? "★" : "✓") : "");
+    if (r?.solved) sq.classList.add("solved");
+    if (key === today) cell.classList.add("today");
+    sq.title = `${prettyDate(key)}: ${r?.solved ? (r.clean ? "solved first try" : "solved") : key === today ? "not solved yet" : "missed"}`;
+    cell.append(sq, el("span", "day-label", label));
+    week.append(cell);
+  }
+  box.append(main, week);
+  return box;
+}
+
+function renderDaily() {
+  state = null;
+  const { today, puzzle } = todayStatus();
+  buildLayout("← Learn path", prettyDate(today), `Daily puzzle #${puzzleNumber(today)}`, "daily");
+  startDaily(today, puzzle);
+  window.scrollTo({ top: 0 });
+}
+
+function startDaily(today: string, puzzle: DailyPuzzle) {
+  stepToken++;
+  const already = !!todayStatus().rec?.solved;
+  ui.dots!.className = "daily-top";
+  ui.dots!.innerHTML = "";
+  ui.dots!.append(streakBox());
+  ui.body!.innerHTML = "";
+  const kind = el("p", "step-kind");
+  kind.append(el("span", "theme-tag", puzzle.theme), document.createTextNode(` ${puzzle.fen.split(" ")[1] === "w" ? "White" : "Black"} to move`));
+  ui.body!.append(kind, richText(puzzle.text));
+  if (already) ui.body!.append(el("p", "muted small-note", "You've already solved today's puzzle. Replaying it is just practice."));
+  setFeedback(null);
+  ui.boardEl!.classList.remove("dimmed");
+  board!.set({ lastMove: undefined, check: false });
+
+  const note = (change: Parameters<typeof updateDay>[2]) => {
+    if (!already) updateDay(today, puzzle.id, change);
+  };
+
+  moveStep(puzzle, {
+    onMistake: () => note((r) => r.mistakes++),
+    onHint: () => note((r) => r.hints++),
+    onShowAnswer: () => note((r) => (r.shown = true)),
+    onSolved: (helped) => {
+      const lessons = el("a", "btn ghost", "Lessons");
+      lessons.href = "#/";
+      if (helped) {
+        setStatus("Solution shown", "info");
+        const solvedBefore = !!todayStatus().rec?.solved;
+        setFeedback(
+          "ok",
+          `Here's the answer. ${puzzle.success}` +
+            (solvedBefore ? "" : "\n\nNow **play it yourself** to count today's puzzle toward your streak."),
+        );
+        setActions(lessons, button("▶ Play it myself", "primary", () => startDaily(today, puzzle)));
+        return;
+      }
+      const before = todayStatus().streak;
+      let rec = todayStatus().rec;
+      if (!already) {
+        rec = updateDay(today, puzzle.id, (r) => {
+          r.solved = true;
+          r.clean = r.mistakes === 0 && r.hints === 0 && !r.shown;
+        });
+      }
+      const after = todayStatus().streak;
+      ui.dots!.innerHTML = "";
+      ui.dots!.append(streakBox());
+      markDailyNav();
+      const head = already
+        ? "Solved again!"
+        : rec?.clean
+          ? "★ Solved on the first try, no hints!"
+          : "Solved!";
+      setStatus(after > before ? `Solved! 🔥 ${after}-day streak` : "Solved!", "ok");
+      setFeedback("ok", `**${head}** ${puzzle.success}\n\nCome back tomorrow for a new puzzle (in ${untilTomorrow()}).`);
+      const play = el("a", "btn primary", "Play a game");
+      play.href = "/";
+      setActions(button("↺ Try again", "ghost", () => startDaily(today, puzzle)), lessons, play);
+    },
+  });
+}
+
 // ---------- Routing ----------
 
 function route() {
+  const daily = location.hash.startsWith("#/daily");
+  document.querySelector(".nav-learn")?.classList.toggle("active", !daily);
+  document.querySelector(".nav-daily")?.classList.toggle("active", daily);
+  for (const [sel, on] of [[".nav-learn", !daily], [".nav-daily", daily]] as const) {
+    const a = document.querySelector(sel);
+    if (on) a?.setAttribute("aria-current", "page");
+    else a?.removeAttribute("aria-current");
+  }
+  markDailyNav();
   const m = location.hash.match(/^#\/lesson\/([\w-]+)/);
-  if (m) renderLesson(m[1]);
+  if (daily) renderDaily();
+  else if (m) renderLesson(m[1]);
   else {
     state = null;
     stepToken++;
