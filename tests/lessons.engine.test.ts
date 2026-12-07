@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
 import { LESSONS } from "../src/learn/curriculum";
+import { DAILY } from "../src/learn/dailyPuzzles";
 import { alternatives, isAccepted, moveToUci, playUci } from "../src/learn/puzzle";
 import type { MoveStep } from "../src/learn/types";
 
@@ -78,11 +79,19 @@ describe.skipIf(!process.env.ENGINE)("puzzles agree with Stockfish", () => {
   const ready = fish.init();
   afterAll(() => fish.quit());
 
-  for (const lesson of LESSONS) {
-    lesson.steps.forEach((s, i) => {
-      if (s.type !== "move" || s.engineCheck === false) return;
-      const step = s as MoveStep;
-      it(`${lesson.id} step ${i + 1}`, { timeout: 120_000 }, async () => {
+  const cases: [string, MoveStep][] = [
+    ...LESSONS.flatMap((lesson) =>
+      lesson.steps.flatMap((s, i): [string, MoveStep][] =>
+        s.type === "move" && s.engineCheck !== false ? [[`${lesson.id} step ${i + 1}`, s]] : [],
+      ),
+    ),
+    ...DAILY.map((d): [string, MoveStep] => [`daily ${d.id}`, d]),
+  ];
+  const only = process.env.ONLY;
+  for (const [name, step] of cases) {
+    {
+      if (only && !name.includes(only)) continue;
+      it(name, { timeout: 120_000 }, async () => {
         await ready;
         const chess = new Chess(step.fen);
         const problems: string[] = [];
@@ -125,6 +134,6 @@ describe.skipIf(!process.env.ENGINE)("puzzles agree with Stockfish", () => {
         }
         expect(problems, problems.join("\n")).toEqual([]);
       });
-    });
+    }
   }
 });

@@ -288,3 +288,90 @@ a.btn { text-decoration: none; }
   .lesson-heading { font-size: 1.3rem; margin: 0.5rem 0 0.6rem; }
   .lesson-panel { padding: 1.1rem 1.1rem; }
 }
+
+/* ---------- Daily puzzle ---------- */
+
+.daily-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+  color: inherit;
+  text-decoration: none;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--panel-border));
+  transition: background 0.15s;
+}
+.daily-card:hover { background: var(--w-06); }
+.daily-card.solved { border-color: color-mix(in srgb, var(--best) 40%, var(--panel-border)); }
+.daily-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  font-size: 1.35rem;
+  background: var(--w-08);
+}
+.daily-card.solved .daily-icon { background: var(--best); color: #fff; font-weight: 700; }
+.daily-card-text { flex: 1; min-width: 0; }
+.daily-card-text .eyebrow { margin-bottom: 0.15rem; }
+.daily-card-title { margin: 0 0 0.2rem; font-size: 1.05rem; }
+
+.streak-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mistake) 18%, transparent);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.streak-pill.zero { background: var(--w-08); color: var(--muted); }
+.streak-pill.zero .streak-flame { filter: grayscale(1); opacity: 0.6; }
+
+.daily-top { margin: 0.25rem 0 1rem; }
+.streak-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: var(--w-06);
+}
+.streak-main { display: flex; align-items: center; gap: 0.6rem; }
+.streak-flame.big { font-size: 1.7rem; line-height: 1; }
+.streak-big { font-weight: 700; font-size: 1.1rem; }
+.streak-sub { font-size: 0.78rem; color: var(--muted); }
+.week { display: flex; gap: 0.35rem; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+.day-sq {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--w-10);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+}
+.day-sq.solved { background: var(--best); }
+.day.today .day-sq { outline: 2px solid var(--accent); outline-offset: 1px; }
+.day-label { font-size: 0.68rem; color: var(--faint); }
+
+.theme-tag {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+:root[data-theme="light"] .theme-tag { color: #fff; }
+.small-note { font-size: 0.85rem; }

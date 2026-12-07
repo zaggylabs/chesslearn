@@ -6,6 +6,7 @@ import "chessground/assets/chessground.base.css";
 import "chessground/assets/chessground.cburnett.css";
 import "./style.css";
 import { initTheme } from "./theme";
+import { markDailyNav } from "./learn/dailyNav";
 
 import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
@@ -680,6 +681,7 @@ window.addEventListener("pointerup", (e) => {
 // ---------- Light / dark mode ----------
 
 initTheme($("theme-btn"));
+markDailyNav();
 
 // ---------- Start ----------
 
