@@ -64,23 +64,21 @@ npm run dev                      # http://localhost:8787
 
 Then open **Settings** in the app and set the Coach URL to `http://localhost:8787`.
 
-Or build the site and run it with the Pages Function exactly as Cloudflare does: put the secrets in a `.dev.vars` file at the repo root, then `npm run build && npx wrangler pages dev dist`.
+Or run the site with the Pages Function exactly as Cloudflare does: put the secrets in a `.dev.vars` file at the repo root, then `npm run build && npx wrangler pages dev`.
 
 ## Deploy to Cloudflare
 
-Everything runs from one Cloudflare Pages project. The AI coach is a Pages Function (`functions/api/explain.ts`) that runs on the same site at `/api/explain`, so there is no separate Worker to deploy.
+Everything runs from one Cloudflare Pages project, and it needs no build step on Cloudflare:
 
-1. Cloudflare dashboard → **Workers & Pages** → your Pages project → connect it to `zaggylabs/chesslearn` (**Connect to Git**) if it isn't already.
-2. Build settings:
+- The built website is committed in `dist/`. The root `wrangler.toml` tells Pages to serve that folder.
+- The AI coach is a Pages Function (`functions/api/explain.ts`) on the same site at `/api/explain`. It calls the Claude API with plain `fetch`, so it needs no npm packages.
 
-   | Setting | Value |
-   |---|---|
-   | Framework preset | None (or Vite) |
-   | Build command | `npm run build` |
-   | Build output directory | `dist` |
-   | Root directory | `/` (leave empty) |
+**After changing anything in `src/` or `index.html`, run `npm run build` and commit `dist/`.**
 
-3. Pages project → **Settings → Variables and secrets** → add these as type **Secret**. They live only in Cloudflare, never in this repo. Add them for **both Production and Preview** (the dashboard has an environment switch), otherwise preview links for pull requests won't have them.
+Setup:
+
+1. Cloudflare dashboard → **Workers & Pages** → your Pages project, connected to `zaggylabs/chesslearn`. Pushes to `main` go live on the production site; other branches get preview links.
+2. Pages project → **Settings → Variables and secrets** → add these as type **Secret**. They live only in Cloudflare, never in this repo. Add them for **Production**, and for **Preview** too if you want preview links to work.
 
    | Secret | Required | What it is |
    |---|---|---|
@@ -88,8 +86,8 @@ Everything runs from one Cloudflare Pages project. The AI coach is a Pages Funct
    | `ACCESS_CODE` | Recommended | Any passphrase. The app must send it, so strangers can't spend your API credit |
    | `CLAUDE_MODEL` | No | Model for explanations. Default `claude-opus-5-5` |
 
-4. Secrets only apply to deployments made after you add them, so redeploy (push a commit, or **Deployments → Retry deployment**).
-5. Open the site → **Settings** → type your access code → Save. Leave Coach URL empty. Play a move.
+3. Secrets only apply to deployments made after you add them. If you added them later, redeploy (**Deployments → Retry deployment**).
+4. Open the site → **Settings** → type your access code → Save. Leave Coach URL empty. Play a move.
 
 ### Optional: a separate Worker
 
