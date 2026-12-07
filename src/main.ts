@@ -13,6 +13,7 @@ import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
 import { buildMoveFacts, lineToSan } from "./facts";
 import { buildHint, type Hint } from "./hint";
+import { DEFAULT_LEVEL, LEVELS, pickMove } from "./levels";
 import { choosePromotion, isPromotion, type PromoPiece } from "./promotion";
 import {
   explainMove,
@@ -33,7 +34,8 @@ const chess = new Chess();
 let playerColor: "white" | "black" = "white";
 let busy = false;
 let depth = Number(localStorage.getItem("chesslearn.depth") || 14);
-let skill = Number(localStorage.getItem("chesslearn.skill") || 3);
+// Opponent level 1-8 (same settings as Lichess's computer levels, see levels.ts).
+let level = Math.min(8, Math.max(1, Number(localStorage.getItem("chesslearn.level")) || DEFAULT_LEVEL));
 let pendingBefore: Promise<Analysis> | null = null;
 let gameId = 0; // bumps on new game / take back so stale async work is ignored
 let coachAbort: AbortController | null = null;
@@ -400,13 +402,24 @@ async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiec
 async function opponentMove(myGame: number) {
   busy = true;
   syncBoard();
-  const result = await opponent.analyse(chess.fen(), { movetimeMs: 300 + skill * 40 });
+  const L = LEVELS[level - 1];
+  const started = performance.now();
+  const result = await opponent.analyse(chess.fen(), { depth: L.depth, movetimeMs: L.movetimeMs, multiPv: 4 });
+  let pick = pickMove(result.lines, L.skill) ?? result.bestMove;
+  if (L.randomRate && Math.random() < L.randomRate) {
+    const all = chess.moves({ verbose: true });
+    const r = all[Math.floor(Math.random() * all.length)];
+    if (r) pick = r.from + r.to + (r.promotion ?? "");
+  }
+  // Low levels answer in a few milliseconds; a short pause feels more natural.
+  const wait = 350 - (performance.now() - started);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   if (myGame !== gameId) return;
-  if (result.bestMove) {
+  if (pick) {
     const m = chess.move({
-      from: result.bestMove.slice(0, 2),
-      to: result.bestMove.slice(2, 4),
-      promotion: result.bestMove[4] || undefined,
+      from: pick.slice(0, 2),
+      to: pick.slice(2, 4),
+      promotion: pick[4] || undefined,
     });
     playMoveSound(m, { check: chess.inCheck(), over: chess.isGameOver() });
     history.push({ san: m.san, color: m.color });
@@ -671,13 +684,16 @@ $("new-black").addEventListener("click", () => newGame("black"));
 $("undo").addEventListener("click", takeBack);
 
 const strength = $<HTMLInputElement>("strength");
-strength.value = String(skill);
-$("strength-value").textContent = String(skill);
+const showLevel = () => {
+  $("strength-value").textContent = `Level ${level} · ${LEVELS[level - 1].rating}`;
+  strength.title = `Level ${level}: plays at ${LEVELS[level - 1].rating} rating, like Lichess's Stockfish level ${level}`;
+};
+strength.value = String(level);
+showLevel();
 strength.addEventListener("input", () => {
-  skill = Number(strength.value);
-  $("strength-value").textContent = String(skill);
-  localStorage.setItem("chesslearn.skill", String(skill));
-  opponent.setOption("Skill Level", skill);
+  level = Number(strength.value);
+  showLevel();
+  localStorage.setItem("chesslearn.level", String(level));
 });
 
 const dialog = $<HTMLDialogElement>("settings");
@@ -878,6 +894,5 @@ markDailyNav();
 // ---------- Start ----------
 
 Promise.all([judge.whenReady(), opponent.whenReady()]).then(() => {
-  opponent.setOption("Skill Level", skill);
   newGame("white");
 });

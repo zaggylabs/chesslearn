@@ -94,7 +94,13 @@ export class Engine {
   /** Analyse a position. Resolves with the best move and the top lines. */
   analyse(fen: string, opts: AnalyseOptions = {}): Promise<Analysis> {
     const multiPv = opts.multiPv ?? 1;
-    const go = opts.movetimeMs ? `go movetime ${opts.movetimeMs}` : `go depth ${opts.depth ?? 14}`;
+    // Depth and think time can be combined: the search stops at whichever comes first.
+    const go =
+      opts.movetimeMs && opts.depth
+        ? `go depth ${opts.depth} movetime ${opts.movetimeMs}`
+        : opts.movetimeMs
+          ? `go movetime ${opts.movetimeMs}`
+          : `go depth ${opts.depth ?? 14}`;
     return new Promise((resolve) => {
       const lines = new Map<number, EngineLine>();
       this.run(
