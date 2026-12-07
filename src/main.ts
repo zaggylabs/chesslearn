@@ -11,6 +11,7 @@ import { markDailyNav } from "./learn/dailyNav";
 import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
 import { buildMoveFacts, lineToSan } from "./facts";
+import { choosePromotion, isPromotion, type PromoPiece } from "./promotion";
 import {
   explainMove,
   getAccessCode,
@@ -234,7 +235,7 @@ function recentMovesText(): string {
   return parts.join(" ");
 }
 
-async function onUserMove(from: Square, to: Square) {
+async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiece) {
   if (busy || chess.turn() !== playerColor[0]) {
     // Not your turn yet: add it to the premove queue.
     const pos = premovesOn ? premovePosition() : null;
@@ -253,10 +254,19 @@ async function onUserMove(from: Square, to: Square) {
   const fenBefore = chess.fen();
   const legalMoveCount = chess.moves().length;
   const moveNumber = chess.moveNumber();
+  // Queued premoves promote to a queen; a live move asks which piece you want.
+  let promotion: PromoPiece | undefined = premovePromotion;
+  if (!promotion && isPromotion(chess.get(from)?.type, to)) {
+    const choice = await choosePromotion($("board"), to, playerColor, playerColor);
+    if (!choice || myGame !== gameId) {
+      syncBoard(lastRealMove());
+      return;
+    }
+    promotion = choice;
+  }
   let move;
   try {
-    // Promotions always become a queen in this prototype.
-    move = chess.move({ from, to, promotion: "q" });
+    move = chess.move({ from, to, promotion });
   } catch {
     syncBoard();
     return;
@@ -388,7 +398,7 @@ function playNextPremove() {
     return;
   }
   // Through the normal move handler, so it gets judged and coached too.
-  onUserMove(next.from, next.to);
+  onUserMove(next.from, next.to, "q");
 }
 
 // ---------- Coach panel ----------
