@@ -11,7 +11,8 @@
     "prebuild": "npm run copy-engine",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:lessons": "ENGINE=1 vitest run tests/lessons.engine.test.ts"
   },
   "dependencies": {
     "chess.js": "1.4.0",

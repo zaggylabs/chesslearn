@@ -5,6 +5,7 @@ import type { Key } from "chessground/types";
 import "chessground/assets/chessground.base.css";
 import "chessground/assets/chessground.cburnett.css";
 import "./style.css";
+import { initTheme } from "./theme";
 
 import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
@@ -352,6 +353,24 @@ function renderVerdict(req: CoachRequest) {
   const ai = el("div", "ai");
   ai.id = "ai";
   box.append(ai);
+
+  const lesson = suggestLesson(req);
+  if (lesson) {
+    const a = el("a", "practice-link", `📘 Practice this: ${lesson.title} →`) as HTMLAnchorElement;
+    a.href = `/learn.html#/lesson/${lesson.id}`;
+    box.append(a);
+  }
+}
+
+/** After a mistake, point to the lesson that trains that exact skill. */
+function suggestLesson(req: CoachRequest): { id: string; title: string } | null {
+  if (req.verdict !== "mistake" && req.verdict !== "blunder") return null;
+  const facts = req.facts.join(" ");
+  if (/engine's best reply[^.]*forks/.test(facts)) return { id: "tactics-fork", title: "Forks" };
+  if (/You did not take it/.test(facts)) return { id: "hanging-free", title: "Free pieces" };
+  if (/can be taken|undefended/.test(facts)) return { id: "hanging-check", title: "The blunder check" };
+  if (/engine's best move here[^.]*forks/.test(facts)) return { id: "tactics-fork", title: "Forks" };
+  return null;
 }
 
 function renderFacts(req: CoachRequest) {
@@ -498,23 +517,7 @@ dialog.addEventListener("close", () => {
 
 // ---------- Light / dark mode ----------
 
-function applyTheme(theme: "light" | "dark") {
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5f1e8" : "#0e1013");
-}
-applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
-$("theme-btn").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-  localStorage.setItem("chesslearn.theme", next);
-  const root = document.documentElement;
-  root.classList.add("theme-switching");
-  applyTheme(next);
-  setTimeout(() => root.classList.remove("theme-switching"), 300);
-});
-// Follow the system setting until the player picks a theme themselves.
-matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
-  if (!localStorage.getItem("chesslearn.theme")) applyTheme(e.matches ? "light" : "dark");
-});
+initTheme($("theme-btn"));
 
 // ---------- Start ----------
 

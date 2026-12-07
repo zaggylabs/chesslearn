@@ -483,3 +483,47 @@ dialog .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top:
 :root[data-theme="light"] .evalbar { background: #3a362e; }
 /* Colour fade only while switching theme, so nothing animates during play. */
 .theme-switching, .theme-switching * { transition: background-color 0.25s, color 0.25s, border-color 0.25s !important; }
+
+/* ---------- Top navigation (Play / Learn) ---------- */
+.brand-link { color: inherit; text-decoration: none; }
+.nav {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin: 0 auto 0 2rem;
+  border-radius: 13px;
+  background: var(--w-04);
+  border: 1px solid var(--panel-border);
+}
+.nav a {
+  padding: 0.45rem 1rem;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+.nav a:hover { color: var(--text); background: var(--w-06); }
+.nav a.active { color: var(--accent-ink); background: var(--accent); }
+:root[data-theme="light"] .nav a.active { color: #fff; }
+@media (max-width: 640px) {
+  .tagline { display: none; }
+  .nav { margin-left: 0.75rem; }
+  .nav a { padding: 0.4rem 0.7rem; }
+  .topbar h1 { font-size: 1.2rem; }
+}
+@media (max-width: 400px) {
+  .topbar h1 { display: none; }
+}
+
+/* Lesson link in the play page's coach panel. */
+.practice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}

@@ -31,6 +31,17 @@ Browser (Cloudflare Pages)                         Pages Function /api/explain
 └───────────────────────────────────────┘          └──────────────────────────┘
 ```
 
+## Learn section
+
+`learn.html` is a step-by-step course for complete beginners (`src/learn/`). Each lesson mixes short explanations, quizzes, solo drills (capture every black piece) and puzzles on the board. Progress is saved in the browser.
+
+1. The basics (how pieces move, values, check and checkmate)
+2. Don't hang pieces (free pieces, safe captures, the blunder check)
+3. Tactics (forks, pins, skewers, discovered attacks)
+4. to 7. Checkmates, opening principles, first openings, endgames: coming soon
+
+Lessons live in `src/learn/units/*.ts`. `npm test` checks every position and solution with chess.js. `npm run verify:lessons` checks every puzzle with Stockfish: accepted moves must be as good as the engine's best, every other move must be clearly worse, and scripted replies must be the engine's best defence.
+
 ## Project layout
 
 | Path | What it is |
