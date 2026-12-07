@@ -44,13 +44,8 @@ const history: PlyRecord[] = [];
 const board: Api = Chessground($("board"), {
   orientation: "white",
   movable: { free: false, color: "white", showDests: true },
-  premovable: {
-    enabled: false,
-    events: {
-      set: () => refreshPremoveNote(),
-      unset: () => refreshPremoveNote(),
-    },
-  },
+  // Premoves are handled by our own queue below (so you can chain several).
+  premovable: { enabled: false },
   animation: { duration: 200 },
   events: {},
 });
@@ -67,26 +62,101 @@ function legalDests(): Map<Key, Key[]> {
 
 let premovesOn = localStorage.getItem("chesslearn.premoves") === "on";
 
-function syncBoard(lastMove?: [string, string]) {
-  const myTurn = !busy && !chess.isGameOver() && chess.turn() === playerColor[0];
-  // With premoves on, you can queue a move while the opponent is to move.
-  const canPremove = premovesOn && !chess.isGameOver() && chess.turn() !== playerColor[0];
-  board.set({
-    fen: chess.fen(),
-    turnColor: chess.turn() === "w" ? "white" : "black",
-    check: chess.inCheck(),
-    lastMove: lastMove as Key[] | undefined,
-    movable: { color: myTurn || canPremove ? playerColor : undefined, dests: myTurn ? legalDests() : new Map() },
-    premovable: { enabled: premovesOn },
-  });
+// ---------- Premove queue ----------
+// While the opponent is to move you can plan a chain of moves ("take, take, take").
+// The board shows the position as if your queued moves were already played (the
+// opponent's pieces stay put). After each opponent reply the first queued move is
+// played if it is still legal; otherwise the whole queue is dropped.
+
+interface QueuedMove { from: Square; to: Square; san: string }
+let premoveQueue: QueuedMove[] = [];
+const MAX_PREMOVES = 8;
+
+/** Same position, but with `color` to move (en passant cleared). */
+function withTurn(fen: string, color: "w" | "b"): string {
+  const p = fen.split(" ");
+  p[1] = color;
+  p[3] = "-";
+  return p.join(" ");
 }
 
-/** Small note under the status while a premove is queued. */
+/** The position after the queued moves, with you to move again. Trims moves that are no longer legal. */
+function premovePosition(): Chess | null {
+  const me = playerColor[0] as "w" | "b";
+  let v: Chess;
+  try {
+    v = new Chess(withTurn(chess.fen(), me));
+  } catch {
+    return null;
+  }
+  const kept: QueuedMove[] = [];
+  for (const q of premoveQueue) {
+    try {
+      const m = v.move({ from: q.from, to: q.to, promotion: "q" });
+      kept.push({ ...q, san: m.san });
+      v = new Chess(withTurn(v.fen(), me));
+    } catch {
+      break;
+    }
+  }
+  premoveQueue = kept;
+  return v;
+}
+
+function destsFor(pos: Chess): Map<Key, Key[]> {
+  const dests = new Map<Key, Key[]>();
+  for (const sq of SQUARES) {
+    const ms = pos.moves({ square: sq, verbose: true });
+    if (ms.length) dests.set(sq, ms.map((m) => m.to));
+  }
+  return dests;
+}
+
+function premoveHighlights(): Map<Key, string> {
+  const h = new Map<Key, string>();
+  for (const q of premoveQueue) {
+    h.set(q.from, "current-premove");
+    h.set(q.to, "current-premove");
+  }
+  return h;
+}
+
+function clearPremoves() {
+  if (!premoveQueue.length) return;
+  premoveQueue = [];
+  syncBoard(board.state.lastMove as [string, string] | undefined);
+}
+
+function syncBoard(lastMove?: [string, string]) {
+  const over = chess.isGameOver();
+  const myTurn = !busy && !over && chess.turn() === playerColor[0];
+  // With premoves on, you can plan moves while the opponent is to move.
+  const premoving = premovesOn && !over && !myTurn;
+  if (!premovesOn || over) premoveQueue = [];
+  const pos = premoving ? premovePosition() : null;
+  const canQueue = !!pos && premoveQueue.length < MAX_PREMOVES;
+  board.set({
+    fen: pos ? pos.fen() : chess.fen(),
+    turnColor: premoving ? playerColor : chess.turn() === "w" ? "white" : "black",
+    check: !pos && chess.inCheck(),
+    lastMove: lastMove as Key[] | undefined,
+    movable: {
+      color: myTurn || canQueue ? playerColor : undefined,
+      dests: myTurn ? legalDests() : canQueue && pos ? destsFor(pos) : new Map(),
+    },
+    highlight: { custom: premoveHighlights() },
+  });
+  refreshPremoveNote();
+}
+
+/** Small note under the status while premoves are queued. */
 function refreshPremoveNote() {
-  const pm = board?.state.premovable.current;
   const note = $("premove-note");
-  note.hidden = !pm;
-  if (pm) note.textContent = `Premove queued: ${pm[0]} → ${pm[1]}. Right-click or tap the board to cancel.`;
+  note.hidden = premoveQueue.length === 0;
+  if (premoveQueue.length) {
+    const list = premoveQueue.map((q) => q.san).join(", ");
+    note.textContent = `${premoveQueue.length === 1 ? "Premove" : "Premoves"} queued: ${list}. Right-click or click an empty square to cancel.`;
+  }
 }
 
 function setStatus(text: string) {
@@ -164,7 +234,20 @@ function recentMovesText(): string {
 }
 
 async function onUserMove(from: Square, to: Square) {
-  if (busy) return;
+  if (busy || chess.turn() !== playerColor[0]) {
+    // Not your turn yet: add it to the premove queue.
+    const pos = premovesOn ? premovePosition() : null;
+    if (pos) {
+      try {
+        const m = pos.move({ from, to, promotion: "q" });
+        premoveQueue.push({ from, to, san: m.san });
+      } catch {
+        /* not a legal plan; the board just snaps back */
+      }
+    }
+    syncBoard(lastRealMove());
+    return;
+  }
   const myGame = gameId;
   const fenBefore = chess.fen();
   const legalMoveCount = chess.moves().length;
@@ -283,10 +366,28 @@ async function opponentMove(myGame: number) {
   }
   setStatus("Your move.");
   analyseForPlayer();
-  if (board.state.premovable.current) {
-    // Plays it through the normal move handler, so it gets judged and coached too.
-    if (!board.playPremove()) setStatus("Premove canceled: it isn't legal any more. Your move.");
+  playNextPremove();
+}
+
+/** Real last move, for the board highlight. */
+function lastRealMove(): [string, string] | undefined {
+  const h = chess.history({ verbose: true });
+  const m = h[h.length - 1];
+  return m ? [m.from, m.to] : undefined;
+}
+
+function playNextPremove() {
+  const next = premoveQueue.shift();
+  if (!next) return;
+  const legal = chess.moves({ square: next.from, verbose: true }).some((m) => m.to === next.to);
+  if (!legal) {
+    premoveQueue = [];
+    syncBoard(lastRealMove());
+    setStatus("Premoves canceled: your next one isn't legal any more. Your move.");
+    return;
   }
+  // Through the normal move handler, so it gets judged and coached too.
+  onUserMove(next.from, next.to);
 }
 
 // ---------- Coach panel ----------
@@ -464,7 +565,7 @@ function requestExplanation(req: CoachRequest, myGame: number) {
 async function newGame(color: "white" | "black") {
   gameId++;
   coachAbort?.abort();
-  board.cancelPremove();
+  premoveQueue = [];
   chess.reset();
   history.length = 0;
   playerColor = color;
@@ -489,7 +590,7 @@ async function newGame(color: "white" | "black") {
 
 function takeBack() {
   if (busy) return;
-  board.cancelPremove();
+  premoveQueue = [];
   // Undo the opponent's reply (if any) and your last move.
   let undone = 0;
   while (history.length && undone < 2) {
@@ -548,11 +649,33 @@ premoveToggle.checked = premovesOn;
 premoveToggle.addEventListener("change", () => {
   premovesOn = premoveToggle.checked;
   localStorage.setItem("chesslearn.premoves", premovesOn ? "on" : "off");
-  if (!premovesOn) board.cancelPremove();
-  syncBoard(board.state.lastMove as [string, string] | undefined);
+  syncBoard(lastRealMove());
 });
-// Right-click cancels a queued premove (left-click/tap is handled by the board itself).
-$("board").addEventListener("contextmenu", () => board.cancelPremove());
+
+// Cancel premoves with a right-click (a right-drag still draws an arrow),
+// or a left-click/tap on a square you can't move from.
+const boardEl = $("board");
+let rightDown: [number, number] | null = null;
+boardEl.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (e.button === 2) {
+      rightDown = [e.clientX, e.clientY];
+      return;
+    }
+    if (e.button !== 0 || !premoveQueue.length || board.state.selected) return;
+    const key = board.getKeyAtDomPos([e.clientX, e.clientY]);
+    const piece = key ? board.state.pieces.get(key) : undefined;
+    if (!piece || piece.color !== playerColor) clearPremoves();
+  },
+  true,
+);
+window.addEventListener("pointerup", (e) => {
+  if (e.button !== 2 || !rightDown) return;
+  const moved = Math.hypot(e.clientX - rightDown[0], e.clientY - rightDown[1]);
+  rightDown = null;
+  if (moved < 6) clearPremoves();
+});
 
 // ---------- Light / dark mode ----------
 
