@@ -95,7 +95,7 @@ Setup:
    |---|---|---|
    | `ANTHROPIC_API_KEY` | Yes | Your Claude API key from [platform.claude.com](https://platform.claude.com/) → API keys |
    | `ACCESS_CODE` | Recommended | Any passphrase. The app must send it, so strangers can't spend your API credit |
-   | `CLAUDE_MODEL` | No | Model for explanations. Default `claude-opus-5-5` |
+   | `MODEL` | No | Model for explanations (plain-text variable). Default `claude-haiku-5-5`. `CLAUDE_MODEL` still works as an older name. |
 
 3. Secrets only apply to deployments made after you add them. If you added them later, redeploy (**Deployments → Retry deployment**).
 4. Open the site → **Settings** → type your access code → Save. Leave Coach URL empty. Play a move.
@@ -116,7 +116,7 @@ In the app's **Settings**, set Coach URL to the Worker's address (or set `VITE_C
 
 ## Costs
 
-Each move you play sends one request to Claude (roughly 1,500 input tokens and a few hundred output tokens). With `claude-opus-5-5` at $4 / $20 per million tokens, that comes to about 1 to 2 cents per move. Set the `CLAUDE_MODEL` variable to `claude-sonnet-5-5` or `claude-haiku-5-5` to make it cheaper.
+Each move you play sends one request to Claude (roughly 1,500 input tokens and a few hundred output tokens). The default, `claude-haiku-5-5` ($0.10 / $0.50 per million tokens, no extended thinking), costs well under a tenth of a cent per move. For richer explanations, set the `MODEL` variable in Cloudflare (Pages project > Settings > Variables and Secrets, Production) to `claude-sonnet-5-5` or `claude-opus-5-5` and redeploy; those cost roughly 10 to 40 times more. Focus mode skips the coach entirely.
 
 ## Licence
 

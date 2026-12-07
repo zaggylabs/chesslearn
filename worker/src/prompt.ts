@@ -28,7 +28,7 @@ Rules:
 - Write for a beginner: short sentences, plain words. When you use a chess term (fork, pin, develop, hanging), explain it in a few words the first time.
 - Name squares and moves the way the data does (for example "your knight on f3", "Bxg4").
 - Talk to the player as "you".
-- Keep every field short: one to three sentences.
+- Keep every field short: one or two short sentences. Fewer words is better.
 - For a best or good move, praise it and explain what it does using the facts. Leave whatWentWrong empty. Leave betterMove empty when the player found the engine's best move.
 - For an inaccuracy, mistake or blunder, be kind but clear about the problem and what to do differently.
 - watchOutFor should be one practical thing to look for on the next move, based on the engine's expected reply or the facts.`;
