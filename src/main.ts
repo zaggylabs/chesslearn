@@ -319,7 +319,7 @@ function showCoachLoading(san: string) {
   box.innerHTML = "";
   const head = el("div", "verdict-row");
   const icon = el("span", "verdict-icon", "…");
-  icon.style.background = "rgba(255,255,255,0.1)";
+  icon.style.background = "var(--w-10)";
   icon.style.color = "var(--muted)";
   const text = el("div", "verdict-text");
   text.append(el("span", "verdict-label muted", "Checking"), el("h2", "verdict-move", san));
@@ -494,6 +494,23 @@ dialog.addEventListener("close", () => {
   localStorage.setItem("chesslearn.depth", String(depth));
   // Retry the last explanation so a corrected access code takes effect right away.
   if (lastRequest) requestExplanation(lastRequest.req, lastRequest.game);
+});
+
+// ---------- Light / dark mode ----------
+
+function applyTheme(theme: "light" | "dark") {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5f1e8" : "#0e1013");
+}
+applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+$("theme-btn").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem("chesslearn.theme", next);
+  applyTheme(next);
+});
+// Follow the system setting until the player picks a theme themselves.
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
+  if (!localStorage.getItem("chesslearn.theme")) applyTheme(e.matches ? "light" : "dark");
 });
 
 // ---------- Start ----------
