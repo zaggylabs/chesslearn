@@ -22,7 +22,7 @@
     />
   </head>
   <body>
-    <header class="topbar">
+    <header class="topbar wide">
       <a class="brand brand-link" href="/">
         <span class="logo" aria-hidden="true">♞</span>
         <div>
@@ -49,6 +49,22 @@
     </header>
 
     <main class="layout">
+      <section class="engine-col">
+        <details class="panel facts" id="facts-box" open>
+          <summary>
+            <span>What the engine found</span>
+            <span class="summary-hint">the facts your coach uses</span>
+          </summary>
+          <ul id="facts"></ul>
+          <div id="lines" class="lines"></div>
+        </details>
+
+        <div class="panel moves-panel">
+          <h3 class="panel-title">Moves</h3>
+          <div id="moves" class="moves"></div>
+        </div>
+      </section>
+
       <section class="board-col">
         <div class="board-frame">
           <div class="evalbar" title="Who is winning, according to Stockfish">
@@ -95,19 +111,6 @@
       <section class="coach-col">
         <div id="coach" class="panel coach"></div>
 
-        <details class="panel facts" id="facts-box">
-          <summary>
-            <span>What the engine found</span>
-            <span class="summary-hint">the facts your coach uses</span>
-          </summary>
-          <ul id="facts"></ul>
-          <div id="lines" class="lines"></div>
-        </details>
-
-        <div class="panel">
-          <h3 class="panel-title">Moves</h3>
-          <div id="moves" class="moves"></div>
-        </div>
       </section>
     </main>
 

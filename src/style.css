@@ -130,12 +130,33 @@ a { color: var(--accent); }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 600px) minmax(320px, 1fr);
-  gap: 1.75rem;
+  /* Wide screens: engine findings | board | coach. The board track is capped
+     by the window height so the whole board stays on screen. */
+  grid-template-columns:
+    minmax(250px, 1fr)
+    minmax(0, min(780px, calc(100vh - 120px)))
+    minmax(320px, 1.25fr);
+  grid-template-areas: "engine board coach";
+  gap: 1.5rem;
   align-items: start;
-  max-width: 1180px;
+  max-width: 1720px;
   margin: 0 auto;
   padding: 1rem 1.5rem 2rem;
+}
+.topbar.wide { max-width: 1720px; }
+.engine-col { grid-area: engine; }
+.board-col { grid-area: board; min-width: 0; }
+.coach-col { grid-area: coach; }
+
+/* Tablet / small laptop: board left, coach + engine findings stacked right. */
+@media (max-width: 1280px) {
+  .layout {
+    grid-template-columns: minmax(0, min(640px, calc(100vh - 120px))) minmax(300px, 1fr);
+    grid-template-areas: "board coach" "board engine";
+    grid-template-rows: auto 1fr;
+    max-width: 1180px;
+  }
+  .topbar.wide { max-width: 1180px; }
 }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; gap: 1.25rem; padding: 0.75rem 0.9rem 1.5rem; }
@@ -458,13 +479,13 @@ dialog .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top:
 /* Phone: coach feedback right under the board, controls after it. */
 @media (max-width: 900px) {
   .layout { display: flex; flex-direction: column; align-items: stretch; gap: 0.9rem; }
-  .board-col, .coach-col { display: contents; }
+  .board-col, .coach-col, .engine-col { display: contents; }
   .board-frame { order: 1; }
   .status-row { order: 2; margin: 0 0.25rem; }
   .coach { order: 3; }
   .controls-panel { order: 4; }
   .facts { order: 5; }
-  .coach-col > .panel:last-child { order: 6; }
+  .moves-panel { order: 6; }
   .panel + .panel { margin-top: 0; }
   .summary-hint { display: none; }
   .board-frame { padding: 8px; gap: 8px; grid-template-columns: 10px 1fr; }
@@ -576,3 +597,15 @@ cg-board square.premove-dest { background: radial-gradient(rgba(40, 80, 140, 0.3
 cg-board square.premove-dest.oc { background: radial-gradient(transparent 0%, transparent 78%, rgba(40, 80, 140, 0.35) 80%); }
 .premove-note { margin: -0.4rem 0.25rem 0.9rem 1.6rem; font-size: 0.8rem; color: #6fa3e0; }
 @media (max-width: 900px) { .premove-note { order: 2; margin: -0.5rem 0.25rem 0 1.6rem; } }
+
+/* Engine findings placeholder before the first move. */
+#facts:empty::before {
+  content: "Play a move and Stockfish's findings show up here.";
+  display: block;
+  margin-left: -1.1rem;
+  color: var(--faint);
+}
+/* Hint sits under the heading so it reads well in the narrow side column. */
+.facts summary { flex-wrap: wrap; }
+.facts summary::after { order: 2; }
+.facts summary .summary-hint { order: 3; flex-basis: 100%; margin-left: 0; }

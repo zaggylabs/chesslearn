@@ -20,12 +20,12 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/main-D9xmFSgZ.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/facts-xdhNV6oU.js">
-    <link rel="stylesheet" crossorigin href="/assets/facts-Cg14g0mL.css">
+    <script type="module" crossorigin src="/assets/main-CFhQYEaQ.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/facts-DBzKZumr.js">
+    <link rel="stylesheet" crossorigin href="/assets/facts-BdW0K5rU.css">
   </head>
   <body>
-    <header class="topbar">
+    <header class="topbar wide">
       <a class="brand brand-link" href="/">
         <span class="logo" aria-hidden="true">♞</span>
         <div>
@@ -52,6 +52,22 @@
     </header>
 
     <main class="layout">
+      <section class="engine-col">
+        <details class="panel facts" id="facts-box" open>
+          <summary>
+            <span>What the engine found</span>
+            <span class="summary-hint">the facts your coach uses</span>
+          </summary>
+          <ul id="facts"></ul>
+          <div id="lines" class="lines"></div>
+        </details>
+
+        <div class="panel moves-panel">
+          <h3 class="panel-title">Moves</h3>
+          <div id="moves" class="moves"></div>
+        </div>
+      </section>
+
       <section class="board-col">
         <div class="board-frame">
           <div class="evalbar" title="Who is winning, according to Stockfish">
@@ -98,19 +114,6 @@
       <section class="coach-col">
         <div id="coach" class="panel coach"></div>
 
-        <details class="panel facts" id="facts-box">
-          <summary>
-            <span>What the engine found</span>
-            <span class="summary-hint">the facts your coach uses</span>
-          </summary>
-          <ul id="facts"></ul>
-          <div id="lines" class="lines"></div>
-        </details>
-
-        <div class="panel">
-          <h3 class="panel-title">Moves</h3>
-          <div id="moves" class="moves"></div>
-        </div>
       </section>
     </main>
 
