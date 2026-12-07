@@ -147,7 +147,6 @@ a { color: var(--accent); }
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
   padding: 1.1rem 1.25rem;
-  backdrop-filter: blur(8px);
 }
 .panel + .panel { margin-top: 1rem; }
 .panel-title {
@@ -201,7 +200,6 @@ cg-board square.check {
 .cg-wrap coords coord:nth-child(odd) { color: rgba(250, 246, 236, 0.9) !important; }
 .orientation-black.cg-wrap coords coord:nth-child(odd),
 .cg-wrap.orientation-black coords coord:nth-child(odd) { color: rgba(250, 246, 236, 0.9) !important; }
-piece { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28)); }
 
 /* Eval bar */
 .evalbar {
@@ -483,4 +481,5 @@ dialog .row { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top:
 :root[data-theme="light"] .btn.primary:hover { background: #c99a45; }
 :root[data-theme="light"] .btn.primary { color: #fff; }
 :root[data-theme="light"] .evalbar { background: #3a362e; }
-body, .panel, .btn, .icon-btn, dialog { transition: background-color 0.25s, color 0.25s, border-color 0.25s; }
+/* Colour fade only while switching theme, so nothing animates during play. */
+.theme-switching, .theme-switching * { transition: background-color 0.25s, color 0.25s, border-color 0.25s !important; }
