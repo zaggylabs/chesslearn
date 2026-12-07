@@ -1,5 +1,4 @@
 node_modules/
-dist/
 public/stockfish/
 .wrangler/
 .dev.vars

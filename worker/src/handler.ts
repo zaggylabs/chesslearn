@@ -2,7 +2,6 @@
 // Receives a move report (engine verdict + facts) from the browser and asks Claude
 // to explain it in beginner-friendly language. The API key lives only on the server,
 // as a Cloudflare secret, and never reaches the browser.
-import Anthropic from "@anthropic-ai/sdk";
 import { originAllowed } from "./origin";
 import { buildUserMessage, EXPLANATION_SCHEMA, parseReport, SYSTEM_PROMPT } from "./prompt";
 
@@ -77,41 +76,60 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return json({ error: `Bad request: ${(err as Error).message}` }, 400, cors);
   }
 
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  // Plain fetch to the Claude Messages API. Cloudflare Pages can bundle Functions
+  // without running `npm install`, so this file must not depend on npm packages.
+  let res: Response;
   try {
-    const response = await client.beta.messages.create({
-      model: env.CLAUDE_MODEL || "claude-opus-5-5",
-      max_tokens: 4000,
-      // Re-run on Anthropic's recommended fallback model if a safety classifier declines.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      // Explaining given facts is light work, so keep thinking short for fast replies.
-      output_config: {
-        effort: "low",
-        format: { type: "json_schema", schema: EXPLANATION_SCHEMA },
+    res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": env.ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+        // Re-run on Anthropic's recommended fallback model if a safety classifier declines.
+        "anthropic-beta": "server-side-fallback-2026-07-01",
       },
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: buildUserMessage(report) }],
+      body: JSON.stringify({
+        model: env.CLAUDE_MODEL || "claude-opus-5-5",
+        max_tokens: 4000,
+        fallbacks: "default",
+        // Explaining given facts is light work, so keep thinking short for fast replies.
+        output_config: {
+          effort: "low",
+          format: { type: "json_schema", schema: EXPLANATION_SCHEMA },
+        },
+        system: SYSTEM_PROMPT,
+        messages: [{ role: "user", content: buildUserMessage(report) }],
+      }),
     });
+  } catch {
+    return json({ error: "Could not reach the Claude API." }, 502, cors);
+  }
 
-    if (response.stop_reason === "refusal") {
-      return json({ error: "The coach could not explain this move. Try the next one." }, 502, cors);
-    }
-    const text = response.content.find((b) => b.type === "text");
-    if (!text || text.type !== "text") {
-      return json({ error: "The coach returned an empty answer." }, 502, cors);
-    }
-    return json(JSON.parse(text.text), 200, cors);
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) {
+  const data = (await res.json().catch(() => null)) as ClaudeResponse | null;
+  if (!res.ok) {
+    if (res.status === 401) {
       return json({ error: "The ANTHROPIC_API_KEY secret was rejected by Claude. Check the key in Cloudflare." }, 500, cors);
     }
-    if (err instanceof Anthropic.RateLimitError) {
+    if (res.status === 429) {
       return json({ error: "The coach is busy (rate limited). Try again in a moment." }, 429, cors);
     }
-    if (err instanceof Anthropic.APIError) {
-      return json({ error: `Claude API error ${err.status ?? ""}: ${err.message}` }, 502, cors);
-    }
-    return json({ error: "Something went wrong talking to the coach." }, 500, cors);
+    return json({ error: `Claude API error ${res.status}: ${data?.error?.message ?? "unknown error"}` }, 502, cors);
   }
+  if (!data || data.stop_reason === "refusal") {
+    return json({ error: "The coach could not explain this move. Try the next one." }, 502, cors);
+  }
+  const text = data.content?.find((b) => b.type === "text")?.text;
+  if (!text) return json({ error: "The coach returned an empty answer." }, 502, cors);
+  try {
+    return json(JSON.parse(text), 200, cors);
+  } catch {
+    return json({ error: "The coach's answer was cut off. Try again." }, 502, cors);
+  }
+}
+
+interface ClaudeResponse {
+  stop_reason?: string;
+  content?: { type: string; text?: string }[];
+  error?: { message?: string };
 }
