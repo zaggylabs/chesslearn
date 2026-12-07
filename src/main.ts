@@ -44,7 +44,13 @@ const history: PlyRecord[] = [];
 const board: Api = Chessground($("board"), {
   orientation: "white",
   movable: { free: false, color: "white", showDests: true },
-  premovable: { enabled: false },
+  premovable: {
+    enabled: false,
+    events: {
+      set: () => refreshPremoveNote(),
+      unset: () => refreshPremoveNote(),
+    },
+  },
   animation: { duration: 200 },
   events: {},
 });
@@ -59,15 +65,28 @@ function legalDests(): Map<Key, Key[]> {
   return dests;
 }
 
+let premovesOn = localStorage.getItem("chesslearn.premoves") === "on";
+
 function syncBoard(lastMove?: [string, string]) {
   const myTurn = !busy && !chess.isGameOver() && chess.turn() === playerColor[0];
+  // With premoves on, you can queue a move while the opponent is to move.
+  const canPremove = premovesOn && !chess.isGameOver() && chess.turn() !== playerColor[0];
   board.set({
     fen: chess.fen(),
     turnColor: chess.turn() === "w" ? "white" : "black",
     check: chess.inCheck(),
     lastMove: lastMove as Key[] | undefined,
-    movable: { color: myTurn ? playerColor : undefined, dests: myTurn ? legalDests() : new Map() },
+    movable: { color: myTurn || canPremove ? playerColor : undefined, dests: myTurn ? legalDests() : new Map() },
+    premovable: { enabled: premovesOn },
   });
+}
+
+/** Small note under the status while a premove is queued. */
+function refreshPremoveNote() {
+  const pm = board?.state.premovable.current;
+  const note = $("premove-note");
+  note.hidden = !pm;
+  if (pm) note.textContent = `Premove queued: ${pm[0]} → ${pm[1]}. Right-click or tap the board to cancel.`;
 }
 
 function setStatus(text: string) {
@@ -166,7 +185,8 @@ async function onUserMove(from: Square, to: Square) {
   setStatus("Checking your move…");
   showCoachLoading(move.san);
 
-  const before = await (pendingBefore ?? judge.analyse(fenBefore, { depth, multiPv: 3 }));
+  let before = await (pendingBefore ?? judge.analyse(fenBefore, { depth, multiPv: 3 }));
+  if (before.fen !== fenBefore) before = await judge.analyse(fenBefore, { depth, multiPv: 3 });
   const fenAfter = chess.fen();
   let afterScore: Score;
   let replyLine: string[] = [];
@@ -263,6 +283,10 @@ async function opponentMove(myGame: number) {
   }
   setStatus("Your move.");
   analyseForPlayer();
+  if (board.state.premovable.current) {
+    // Plays it through the normal move handler, so it gets judged and coached too.
+    if (!board.playPremove()) setStatus("Premove canceled: it isn't legal any more. Your move.");
+  }
 }
 
 // ---------- Coach panel ----------
@@ -440,6 +464,7 @@ function requestExplanation(req: CoachRequest, myGame: number) {
 async function newGame(color: "white" | "black") {
   gameId++;
   coachAbort?.abort();
+  board.cancelPremove();
   chess.reset();
   history.length = 0;
   playerColor = color;
@@ -464,6 +489,7 @@ async function newGame(color: "white" | "black") {
 
 function takeBack() {
   if (busy) return;
+  board.cancelPremove();
   // Undo the opponent's reply (if any) and your last move.
   let undone = 0;
   while (history.length && undone < 2) {
@@ -514,6 +540,19 @@ dialog.addEventListener("close", () => {
   // Retry the last explanation so a corrected access code takes effect right away.
   if (lastRequest) requestExplanation(lastRequest.req, lastRequest.game);
 });
+
+// ---------- Premoves ----------
+
+const premoveToggle = $<HTMLInputElement>("premove-toggle");
+premoveToggle.checked = premovesOn;
+premoveToggle.addEventListener("change", () => {
+  premovesOn = premoveToggle.checked;
+  localStorage.setItem("chesslearn.premoves", premovesOn ? "on" : "off");
+  if (!premovesOn) board.cancelPremove();
+  syncBoard(board.state.lastMove as [string, string] | undefined);
+});
+// Right-click cancels a queued premove (left-click/tap is handled by the board itself).
+$("board").addEventListener("contextmenu", () => board.cancelPremove());
 
 // ---------- Light / dark mode ----------
 
