@@ -334,7 +334,7 @@ export const basics: Unit = {
         {
           type: "move",
           fen: "4k3/1P6/8/8/8/8/8/4K3 w - - 0 1",
-          text: "**Promote your pawn.** (On this site it always becomes a queen.)",
+          text: "**Promote your pawn.** (Pick the queen when the choices pop up.)",
           solution: ["b7b8q"],
           hint: "Push the pawn one more square, to b8.",
           success: "A brand new queen, and it even gives check to the black king.",

@@ -622,3 +622,37 @@ cg-board square.premove-dest.oc { background: radial-gradient(transparent 0%, tr
   border-radius: 50%;
   background: var(--mistake);
 }
+
+/* Promotion picker */
+.promo-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(20, 22, 20, 0.45);
+  border-radius: inherit;
+}
+.promo-choice {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f4efe2 0%, #d9d0bb 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.promo-choice:hover, .promo-choice:focus-visible { background: radial-gradient(circle, #fff 0%, #e8c27a 100%); outline: none; }
+.cg-wrap .promo-choice piece {
+  position: absolute;
+  inset: 8%;
+  width: auto;
+  height: auto;
+  transform: none;
+  pointer-events: none;
+}
+
+/* File letters: one per square, in each square's bottom-right corner
+   (chessground's default offsets them by 24px, which is a whole square on phones). */
+.cg-wrap coords.files { left: 0; bottom: 1px; width: 100%; text-align: right; }
+.cg-wrap coords.files coord { flex: 1 1 0; padding-right: 0.28em; }

@@ -9,6 +9,7 @@ import "../style.css";
 import "./learn.css";
 
 import { initTheme } from "../theme";
+import { choosePromotion, isPromotion } from "../promotion";
 import { describePiece, hangingPieces } from "../facts";
 import { LESSONS, UNITS, findLesson } from "./curriculum";
 import { doneCount, isDone, markDone, nextLessonId, savedStep, saveStep } from "./progress";
@@ -374,9 +375,12 @@ function quizStep(step: QuizStep) {
 
 // --- Move puzzle
 
-function promotionFor(chess: Chess, from: Square, to: Square): string {
+/** Ask which piece to promote to ("" when it isn't a promotion, null when cancelled). */
+async function promotionFor(chess: Chess, from: Square, to: Square): Promise<string | null> {
   const p = chess.get(from);
-  return p?.type === "p" && (to[1] === "8" || to[1] === "1") ? "q" : "";
+  if (!p || !isPromotion(p.type, to)) return "";
+  const color = p.color === "w" ? "white" : "black";
+  return choosePromotion(ui.boardEl!, to, color, board!.state.orientation);
 }
 
 function legalDests(chess: Chess): Map<Key, Key[]> {
@@ -471,11 +475,17 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
     drawable: { autoShapes: shapes(step.marks) },
     movable: {
       events: {
-        after: (orig, dest) => {
+        after: async (orig, dest) => {
           if (token !== stepToken) return;
           const from = orig as Square;
           const to = dest as Square;
-          const m = playUci(chess, from + to + promotionFor(chess, from, to));
+          const promo = await promotionFor(chess, from, to);
+          if (token !== stepToken) return;
+          if (promo === null) {
+            board!.set({ fen: chess.fen() });
+            return yourTurn();
+          }
+          const m = playUci(chess, from + to + promo);
           if (!m) return yourTurn();
           if (m.promotion) board!.set({ fen: chess.fen() });
           if (isAccepted(step, ply, moveToUci(m), chess)) {
