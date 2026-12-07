@@ -60,8 +60,10 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (!sameOrigin && !originAllowed(origin, allowedList(env))) {
     return json({ error: "This site is not allowed to use the coach. Add it to ALLOWED_ORIGINS." }, 403, cors);
   }
-  if (env.ACCESS_CODE && request.headers.get("x-access-code") !== env.ACCESS_CODE) {
-    return json({ error: "Wrong or missing access code. Check Settings." }, 401, cors);
+  // Trim both sides: a secret pasted into the dashboard can pick up a stray space or newline.
+  const expectedCode = (env.ACCESS_CODE ?? "").trim();
+  if (expectedCode && (request.headers.get("x-access-code") ?? "").trim() !== expectedCode) {
+    return json({ error: "Wrong or missing access code. Click Settings (top right), type the ACCESS_CODE you set in Cloudflare, and press Save." }, 401, cors);
   }
   if (!env.ANTHROPIC_API_KEY) {
     return json({ error: "No ANTHROPIC_API_KEY secret is set in Cloudflare for this site yet." }, 500, cors);
