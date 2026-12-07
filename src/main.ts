@@ -41,8 +41,17 @@ interface PlyRecord {
   san: string;
   color: "w" | "b";
   verdict?: Verdict;
+  /** Your own moves keep what is needed to judge them (now, or later in a review). */
+  judge?: { fenBefore: string; fenAfter: string; uci: string; moveNumber: number; legalMoveCount: number; recent: string };
+  req?: CoachRequest;
 }
 const history: PlyRecord[] = [];
+
+// Focus mode: just play, no coaching (see "Focus mode" below).
+let focusOn = localStorage.getItem("chesslearn.focus") === "on";
+let reviewing = false;
+const reviewBtn = $<HTMLButtonElement>("review-btn");
+document.documentElement.classList.toggle("focus", focusOn);
 
 // Hint state (see "Hints" below).
 let hintLevel = 0;
@@ -139,6 +148,7 @@ function clearPremoves() {
 }
 
 function syncBoard(lastMove?: [string, string]) {
+  updateReviewButton();
   if (hintFen !== chess.fen() && (hintFen || !hintNote.hidden)) resetHint();
   const over = chess.isGameOver();
   const myTurn = !busy && !over && chess.turn() === playerColor[0];
@@ -213,6 +223,11 @@ function renderMoves() {
           cell.title = VERDICT_TEXT[ply.verdict];
         }
         cell.append(el("span", "dot"), el("span", undefined, ply.san));
+        if (ply.req && chess.isGameOver() && !busy && !reviewing) {
+          cell.classList.add("clickable");
+          cell.title = `${cell.title ? cell.title + ". " : ""}Click to see what the coach says`;
+          cell.addEventListener("click", () => showReviewedMove(ply));
+        }
         if (ply === history[history.length - 1]) cell.classList.add("last");
       }
       grid.append(cell);
@@ -222,6 +237,10 @@ function renderMoves() {
 }
 
 function analyseForPlayer() {
+  if (focusOn) {
+    pendingBefore = null;
+    return;
+  }
   // Start judging the current position right away, while the player thinks.
   const turn = chess.turn();
   const myGame = gameId;
@@ -243,6 +262,66 @@ function recentMovesText(): string {
     else parts.push(i === 0 ? `${startMoveNo}... ${san}` : san);
   });
   return parts.join(" ");
+}
+
+/** Stockfish verdict + facts for one of your moves. Sets rec.verdict and rec.req. */
+async function judgeMove(
+  rec: PlyRecord,
+  pending: Promise<Analysis> | null = null,
+): Promise<{ req: CoachRequest; afterScore: Score }> {
+  const j = rec.judge!;
+  let before = await (pending ?? judge.analyse(j.fenBefore, { depth, multiPv: 3 }));
+  if (before.fen !== j.fenBefore) before = await judge.analyse(j.fenBefore, { depth, multiPv: 3 });
+  const afterPos = new Chess(j.fenAfter);
+  let afterScore: Score;
+  let replyLine: string[] = [];
+  if (afterPos.isCheckmate()) afterScore = { cp: 10000 };
+  else if (afterPos.isGameOver()) afterScore = { cp: 0 };
+  else {
+    const after = await judge.analyse(j.fenAfter, { depth });
+    afterScore = flip(after.lines[0]?.score ?? { cp: 0 });
+    replyLine = after.lines[0]?.pv ?? [];
+  }
+  const bestScore = before.lines[0]?.score ?? { cp: 0 };
+  const { verdict, winPctLoss } = classify({
+    bestScore,
+    afterScore,
+    playedBest: j.uci === before.bestMove,
+    legalMoveCount: j.legalMoveCount,
+  });
+  const facts = buildMoveFacts({
+    fenBefore: j.fenBefore,
+    moveUci: j.uci,
+    bestMoveUci: before.bestMove,
+    bestLine: before.lines[0]?.pv ?? [],
+    replyLine,
+    bestMate: bestScore.mate,
+    afterMate: afterScore.mate,
+  });
+  const alternatives = before.lines.slice(1).map((l) => ({
+    san: lineToSan(j.fenBefore, l.pv, 1)[0] ?? l.pv[0],
+    eval: describeScore(l.score),
+  }));
+  const req: CoachRequest = {
+    playerColor,
+    moveNumber: j.moveNumber,
+    fenBefore: j.fenBefore,
+    fenAfter: j.fenAfter,
+    moveSan: rec.san,
+    verdict,
+    winChanceLost: Math.round(winPctLoss),
+    evalBefore: describeScore(bestScore),
+    evalAfter: describeScore(afterScore),
+    bestMoveSan: facts.bestMoveSan,
+    bestLine: facts.bestLineSan,
+    replyLine: facts.replyLineSan,
+    alternatives,
+    facts: facts.facts,
+    recentMoves: j.recent,
+  };
+  rec.verdict = verdict;
+  rec.req = req;
+  return { req, afterScore };
 }
 
 async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiece) {
@@ -282,72 +361,27 @@ async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiec
     return;
   }
   const uci = move.from + move.to + (move.promotion ?? "");
-  history.push({ san: move.san, color: move.color });
+  const rec: PlyRecord = {
+    san: move.san,
+    color: move.color,
+    judge: { fenBefore, fenAfter: chess.fen(), uci, moveNumber, legalMoveCount, recent: recentMovesText() },
+  };
+  history.push(rec);
   busy = true;
   syncBoard([from, to]);
   renderMoves();
-  setStatus("Checking your move…");
-  showCoachLoading(move.san);
 
-  let before = await (pendingBefore ?? judge.analyse(fenBefore, { depth, multiPv: 3 }));
-  if (before.fen !== fenBefore) before = await judge.analyse(fenBefore, { depth, multiPv: 3 });
-  const fenAfter = chess.fen();
-  let afterScore: Score;
-  let replyLine: string[] = [];
-  if (chess.isCheckmate()) afterScore = { cp: 10000 };
-  else if (chess.isGameOver()) afterScore = { cp: 0 };
-  else {
-    const after = await judge.analyse(fenAfter, { depth });
-    afterScore = flip(after.lines[0]?.score ?? { cp: 0 });
-    replyLine = after.lines[0]?.pv ?? [];
+  if (!focusOn) {
+    setStatus("Checking your move…");
+    showCoachLoading(move.san);
+    const { req, afterScore } = await judgeMove(rec, pendingBefore);
+    if (myGame !== gameId) return;
+    setEval(afterScore, playerColor[0] as "w" | "b");
+    renderMoves();
+    renderVerdict(req);
+    renderFacts(req);
+    requestExplanation(req, myGame);
   }
-  if (myGame !== gameId) return;
-
-  const bestScore = before.lines[0]?.score ?? { cp: 0 };
-  const { verdict, winPctLoss } = classify({
-    bestScore,
-    afterScore,
-    playedBest: uci === before.bestMove,
-    legalMoveCount,
-  });
-  history[history.length - 1].verdict = verdict;
-  setEval(afterScore, playerColor[0] as "w" | "b");
-  renderMoves();
-
-  const facts = buildMoveFacts({
-    fenBefore,
-    moveUci: uci,
-    bestMoveUci: before.bestMove,
-    bestLine: before.lines[0]?.pv ?? [],
-    replyLine,
-    bestMate: bestScore.mate,
-    afterMate: afterScore.mate,
-  });
-  const alternatives = before.lines.slice(1).map((l) => ({
-    san: lineToSan(fenBefore, l.pv, 1)[0] ?? l.pv[0],
-    eval: describeScore(l.score),
-  }));
-
-  const req: CoachRequest = {
-    playerColor,
-    moveNumber,
-    fenBefore,
-    fenAfter,
-    moveSan: move.san,
-    verdict,
-    winChanceLost: Math.round(winPctLoss),
-    evalBefore: describeScore(bestScore),
-    evalAfter: describeScore(afterScore),
-    bestMoveSan: facts.bestMoveSan,
-    bestLine: facts.bestLineSan,
-    replyLine: facts.replyLineSan,
-    alternatives,
-    facts: facts.facts,
-    recentMoves: recentMovesText(),
-  };
-  renderVerdict(req);
-  renderFacts(req);
-  requestExplanation(req, myGame);
 
   // Let the opponent reply.
   const over = gameOverText();
@@ -585,6 +619,8 @@ function requestExplanation(req: CoachRequest, myGame: number) {
 
 async function newGame(color: "white" | "black") {
   gameId++;
+  reviewing = false;
+  document.documentElement.classList.toggle("focus", focusOn);
   coachAbort?.abort();
   premoveQueue = [];
   chess.reset();
@@ -748,6 +784,88 @@ async function showHint() {
 }
 
 hintBtn.addEventListener("click", showHint);
+
+// ---------- Focus mode + game review ----------
+
+const focusToggle = $<HTMLInputElement>("focus-toggle");
+focusToggle.checked = focusOn;
+focusToggle.addEventListener("change", () => {
+  focusOn = focusToggle.checked;
+  localStorage.setItem("chesslearn.focus", focusOn ? "on" : "off");
+  document.documentElement.classList.toggle("focus", focusOn);
+  if (focusOn) {
+    coachAbort?.abort();
+    resetHint();
+  } else if (!busy && !chess.isGameOver() && chess.turn() === playerColor[0]) {
+    analyseForPlayer();
+  }
+  updateReviewButton();
+});
+
+function updateReviewButton() {
+  const unjudged = history.some((r) => r.judge && !r.verdict);
+  reviewBtn.hidden = !(chess.isGameOver() && unjudged && !reviewing);
+}
+
+async function reviewGame() {
+  const myGame = gameId;
+  const todo = history.filter((r) => r.judge && !r.verdict);
+  if (!todo.length) return;
+  reviewing = true;
+  updateReviewButton();
+  document.documentElement.classList.remove("focus");
+  const box = $("coach");
+  box.className = "panel coach";
+  box.innerHTML = "";
+  box.append(typing("Stockfish is going through your moves…"));
+  for (let i = 0; i < todo.length; i++) {
+    setStatus(`Reviewing your move ${i + 1} of ${todo.length}…`);
+    await judgeMove(todo[i]);
+    if (myGame !== gameId) return;
+    renderMoves();
+  }
+  reviewing = false;
+  renderMoves();
+  updateReviewButton();
+  setStatus(`${gameOverText() ?? "Game over."} Review done.`);
+  showReviewSummary();
+}
+
+function showReviewSummary() {
+  const mine = history.filter((r) => r.req);
+  const count = (v: Verdict) => mine.filter((r) => r.verdict === v).length;
+  const box = $("coach");
+  box.className = "panel coach coach-empty";
+  box.innerHTML = "";
+  const names: [Verdict, string, string][] = [
+    ["best", "best move", "best moves"],
+    ["only move", "only move", "only moves"],
+    ["good", "good move", "good moves"],
+    ["inaccuracy", "inaccuracy", "inaccuracies"],
+    ["mistake", "mistake", "mistakes"],
+    ["blunder", "blunder", "blunders"],
+  ];
+  const parts = names
+    .map(([v, one, many]) => [count(v), one, many] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  box.append(
+    el("p", "big", "Game review"),
+    el("p", undefined, `Your ${mine.length} moves: ${parts.join(", ")}.`),
+    el("p", undefined, "Click any of your moves in the move list to see the position and what your coach says about it."),
+  );
+}
+
+function showReviewedMove(rec: PlyRecord) {
+  const req = rec.req!;
+  const j = rec.judge!;
+  board.set({ fen: j.fenAfter, lastMove: [j.uci.slice(0, 2), j.uci.slice(2, 4)] as Key[], check: new Chess(j.fenAfter).inCheck() });
+  renderVerdict(req);
+  renderFacts(req);
+  requestExplanation(req, gameId);
+}
+
+reviewBtn.addEventListener("click", reviewGame);
 
 // ---------- Light / dark mode ----------
 

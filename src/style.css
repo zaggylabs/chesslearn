@@ -665,3 +665,17 @@ cg-board square.premove-dest.oc { background: radial-gradient(transparent 0%, tr
 }
 .hint-note::before { content: "💡 "; }
 @media (max-width: 900px) { .hint-note { order: 2; margin: -0.5rem 0.25rem 0 1.6rem; } }
+
+/* Focus mode: just the board and the move list. */
+.focus .coach-col,
+.focus .facts,
+.focus .evalbar,
+.focus #hint,
+.focus #hint-note { display: none !important; }
+.focus .board-frame { grid-template-columns: 1fr; }
+.focus .ply .dot { background: transparent; }
+.ply.clickable { cursor: pointer; }
+.ply.clickable:hover { background: var(--w-08); }
+.review-btn { margin: -0.3rem 0 0.9rem 1.6rem; }
+@media (max-width: 900px) { .review-btn { order: 2; margin: -0.4rem 0 0 1.6rem; align-self: flex-start; } }
+.review-btn[hidden] { display: none; }

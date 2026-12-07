@@ -81,6 +81,7 @@
         </div>
         <p id="premove-note" class="premove-note" hidden></p>
         <p id="hint-note" class="hint-note" hidden></p>
+        <button id="review-btn" type="button" class="btn review-btn" hidden>🔍 Review this game</button>
 
         <div class="panel controls-panel">
           <div class="controls">
@@ -107,6 +108,13 @@
               <small>Plan one or more moves while the opponent is thinking</small>
             </span>
             <input id="premove-toggle" type="checkbox" class="switch" />
+          </label>
+          <label class="switch-row">
+            <span>
+              <strong>Focus mode</strong>
+              <small>Just play: hide the coach, move ratings, eval bar and hints</small>
+            </span>
+            <input id="focus-toggle" type="checkbox" class="switch" />
           </label>
         </div>
       </section>
