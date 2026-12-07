@@ -3,12 +3,11 @@ import { Chessground } from "chessground";
 import type { Api } from "chessground/api";
 import type { Key } from "chessground/types";
 import "chessground/assets/chessground.base.css";
-import "chessground/assets/chessground.brown.css";
 import "chessground/assets/chessground.cburnett.css";
 import "./style.css";
 
 import { Engine, type Analysis, type Score } from "./engine";
-import { classify, describeScore, flip, type Verdict } from "./analysis";
+import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
 import { buildMoveFacts, lineToSan } from "./facts";
 import {
   explainMove,
@@ -72,6 +71,17 @@ function syncBoard(lastMove?: [string, string]) {
 
 function setStatus(text: string) {
   $("status").textContent = text;
+  const dot = $("status-dot");
+  dot.className = "status-dot" + (/thinking|Checking|Loading/.test(text) ? " busy" : gameOverText() ? " over" : "");
+}
+
+/** Update the eval bar. `score` is from the point of view of `pov`. */
+function setEval(score: Score, pov: "w" | "b") {
+  const white = pov === "w" ? score : flip(score);
+  const pct = winPct(scoreToCp(white));
+  $("eval-fill").style.height = `${pct}%`;
+  $("eval-fill").parentElement!.classList.toggle("flipped", playerColor === "black");
+  $("eval-fill").parentElement!.title = `Evaluation (White's view): ${formatScore(white)}`;
 }
 
 function gameOverText(): string | null {
@@ -84,25 +94,39 @@ function gameOverText(): string | null {
 }
 
 function renderMoves() {
-  const ol = $("moves");
-  ol.innerHTML = "";
-  for (let i = 0; i < history.length; i += 2) {
-    const li = document.createElement("li");
-    for (const ply of history.slice(i, i + 2)) {
-      const span = document.createElement("span");
-      span.className = `ply ${ply.verdict ? `v-${ply.verdict.replace(" ", "-")}` : ""}`;
-      span.textContent = ply.san;
-      if (ply.verdict) span.title = ply.verdict;
-      li.appendChild(span);
-    }
-    ol.appendChild(li);
+  const grid = $("moves");
+  grid.innerHTML = "";
+  if (!history.length) {
+    grid.append(el("div", "moves-empty", "No moves yet."));
+    return;
   }
-  ol.scrollTop = ol.scrollHeight;
+  // When Black starts (after a take-back from a FEN), keep pairs aligned by colour.
+  for (let i = 0; i < history.length; i += 2) {
+    grid.append(el("div", "no", `${i / 2 + 1}.`));
+    for (const ply of [history[i], history[i + 1]]) {
+      const cell = el("div", "ply");
+      if (ply) {
+        if (ply.verdict) {
+          cell.classList.add(`v-${ply.verdict.replace(" ", "-")}`);
+          cell.title = VERDICT_TEXT[ply.verdict];
+        }
+        cell.append(el("span", "dot"), el("span", undefined, ply.san));
+        if (ply === history[history.length - 1]) cell.classList.add("last");
+      }
+      grid.append(cell);
+    }
+  }
+  grid.scrollTop = grid.scrollHeight;
 }
 
 function analyseForPlayer() {
   // Start judging the current position right away, while the player thinks.
+  const turn = chess.turn();
+  const myGame = gameId;
   pendingBefore = judge.analyse(chess.fen(), { depth, multiPv: 3 });
+  pendingBefore.then((a) => {
+    if (myGame === gameId && a.lines[0]) setEval(a.lines[0].score, turn);
+  });
 }
 
 function recentMovesText(): string {
@@ -162,6 +186,7 @@ async function onUserMove(from: Square, to: Square) {
     legalMoveCount,
   });
   history[history.length - 1].verdict = verdict;
+  setEval(afterScore, playerColor[0] as "w" | "b");
   renderMoves();
 
   const facts = buildMoveFacts({
@@ -257,30 +282,75 @@ function el(tag: string, className?: string, text?: string) {
   return e;
 }
 
+const VERDICT_ICON: Record<Verdict, string> = {
+  best: "★",
+  good: "✓",
+  inaccuracy: "?!",
+  mistake: "?",
+  blunder: "??",
+  "only move": "□",
+};
+
+function verdictClass(v: string) {
+  return `v-${v.replace(" ", "-")}`;
+}
+
+function typing(text: string) {
+  const p = el("p", "muted");
+  const dots = el("span", "typing");
+  dots.append(el("i"), el("i"), el("i"));
+  p.append(dots, document.createTextNode(text));
+  return p;
+}
+
+function showCoachEmpty() {
+  const box = $("coach");
+  box.className = "panel coach coach-empty";
+  box.innerHTML = "";
+  box.append(
+    el("p", "big", "Your coach is ready"),
+    el("p", undefined, "Make a move. Stockfish will judge it, and you'll see what was good, what went wrong, the better move, and what to watch for next."),
+  );
+}
+
 function showCoachLoading(san: string) {
   const box = $("coach");
+  box.className = "panel coach";
   box.innerHTML = "";
-  box.append(el("h2", undefined, `You played ${san}`), el("p", "muted", "Stockfish is checking it…"));
+  const head = el("div", "verdict-row");
+  const icon = el("span", "verdict-icon", "…");
+  icon.style.background = "rgba(255,255,255,0.1)";
+  icon.style.color = "var(--muted)";
+  const text = el("div", "verdict-text");
+  text.append(el("span", "verdict-label muted", "Checking"), el("h2", "verdict-move", san));
+  head.append(icon, text);
+  box.append(head, el("div", "ai"));
+  box.lastElementChild!.append(typing("Stockfish is analysing your move…"));
 }
 
 function renderVerdict(req: CoachRequest) {
   const box = $("coach");
+  const v = req.verdict as Verdict;
+  box.className = `panel coach ${verdictClass(v)}`;
   box.innerHTML = "";
   const head = el("div", "verdict-row");
-  head.append(
-    el("span", `badge v-${req.verdict.replace(" ", "-")}`, VERDICT_TEXT[req.verdict as Verdict]),
-    el("h2", undefined, `You played ${req.moveSan}`),
-  );
+  const text = el("div", "verdict-text");
+  text.append(el("span", "verdict-label", VERDICT_TEXT[v]), el("h2", "verdict-move", req.moveSan));
+  head.append(el("span", "verdict-icon", VERDICT_ICON[v]), text);
   box.append(head);
-  const evalP = el("p", "eval");
-  evalP.textContent = `Before: ${req.evalBefore}. After: ${req.evalAfter}.`;
-  box.append(evalP);
-  if (req.bestMoveSan && req.bestMoveSan !== req.moveSan) {
-    box.append(el("p", undefined, `Engine's best move: ${req.bestMoveSan}`));
-  }
+
+  const chips = el("div", "chips");
+  const chip = (label: string, value: string) => {
+    const c = el("span", "chip");
+    c.append(document.createTextNode(`${label} `), el("b", undefined, value));
+    return c;
+  };
+  chips.append(chip("Before:", req.evalBefore), chip("After:", req.evalAfter));
+  if (req.bestMoveSan && req.bestMoveSan !== req.moveSan) chips.append(chip("Best:", req.bestMoveSan));
+  box.append(chips);
+
   const ai = el("div", "ai");
   ai.id = "ai";
-  ai.append(el("p", "muted", "Your coach is writing an explanation…"));
   box.append(ai);
 }
 
@@ -290,8 +360,13 @@ function renderFacts(req: CoachRequest) {
   for (const f of req.facts) ul.append(el("li", undefined, f));
   const lines = $("lines");
   lines.textContent = "";
-  if (req.bestLine) lines.append(el("div", undefined, `Best line: ${req.bestLine}`));
-  if (req.replyLine) lines.append(el("div", undefined, `After your move: ${req.replyLine}`));
+  const line = (label: string, value: string) => {
+    const d = el("div");
+    d.append(el("span", undefined, `${label} `), document.createTextNode(value));
+    return d;
+  };
+  if (req.bestLine) lines.append(line("Best line:", req.bestLine));
+  if (req.replyLine) lines.append(line("After your move:", req.replyLine));
 }
 
 function renderExplanation(x: CoachExplanation) {
@@ -299,17 +374,19 @@ function renderExplanation(x: CoachExplanation) {
   if (!ai) return;
   ai.innerHTML = "";
   ai.append(el("p", "headline", x.headline));
-  const sections: [string, string][] = [
-    ["What was good", x.whatWasGood],
-    ["What went wrong", x.whatWentWrong],
-    ["Better move", x.betterMove],
-    ["Why", x.why],
-    ["Watch out for", x.watchOutFor],
+  const sections: [string, string, string][] = [
+    ["👍", "What was good", x.whatWasGood],
+    ["⚠️", "What went wrong", x.whatWentWrong],
+    ["💡", "Better move", x.betterMove],
+    ["🧠", "Why", x.why],
+    ["👀", "Watch out for", x.watchOutFor],
   ];
-  for (const [title, body] of sections) {
+  for (const [icon, title, body] of sections) {
     if (!body || !body.trim()) continue;
     const s = el("section", "ai-section");
-    s.append(el("h4", undefined, title), el("p", undefined, body));
+    const content = el("div");
+    content.append(el("h4", undefined, title), el("p", undefined, body));
+    s.append(el("span", "ico", icon), content);
     ai.append(s);
   }
 }
@@ -321,7 +398,7 @@ function requestExplanation(req: CoachRequest, myGame: number) {
   const ai = $("ai");
   if (ai) {
     ai.innerHTML = "";
-    ai.append(el("p", "muted", "Your coach is writing an explanation…"));
+    ai.append(typing("Your coach is writing an explanation…"));
   }
   coachAbort?.abort();
   coachAbort = new AbortController();
@@ -352,8 +429,8 @@ async function newGame(color: "white" | "black") {
   judge.newGame();
   opponent.newGame();
   renderMoves();
-  $("coach").innerHTML = "";
-  $("coach").append(el("h2", undefined, "Your coach"), el("p", "muted", "Make a move to get feedback."));
+  showCoachEmpty();
+  setEval({ cp: 20 }, "w");
   $("facts").innerHTML = "";
   $("lines").textContent = "";
   syncBoard();
