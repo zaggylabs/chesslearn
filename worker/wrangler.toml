@@ -1,0 +1,17 @@
+# Cloudflare Worker that turns engine facts into a beginner-friendly explanation.
+# Change `name` to match the Worker you created in the Cloudflare dashboard.
+name = "chesslearn-coach"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Comma-separated list of sites allowed to call this Worker.
+# Add your Cloudflare Pages URL here, e.g. "https://chesslearn.pages.dev,http://localhost:5173"
+ALLOWED_ORIGINS = "http://localhost:5173"
+# Claude model used for explanations.
+CLAUDE_MODEL = "claude-opus-5-5"
+
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put ACCESS_CODE   (optional, recommended)
