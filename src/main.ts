@@ -6,6 +6,7 @@ import "chessground/assets/chessground.base.css";
 import "chessground/assets/chessground.cburnett.css";
 import "./style.css";
 import { initTheme } from "./theme";
+import { initSoundButton, playMoveSound } from "./sound";
 import { markDailyNav } from "./learn/dailyNav";
 
 import { Engine, type Analysis, type Score } from "./engine";
@@ -360,6 +361,7 @@ async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiec
     syncBoard();
     return;
   }
+  playMoveSound(move, { check: chess.inCheck(), over: chess.isGameOver() });
   const uci = move.from + move.to + (move.promotion ?? "");
   const rec: PlyRecord = {
     san: move.san,
@@ -406,6 +408,7 @@ async function opponentMove(myGame: number) {
       to: result.bestMove.slice(2, 4),
       promotion: result.bestMove[4] || undefined,
     });
+    playMoveSound(m, { check: chess.inCheck(), over: chess.isGameOver() });
     history.push({ san: m.san, color: m.color });
     renderMoves();
     busy = false;
@@ -870,6 +873,7 @@ reviewBtn.addEventListener("click", reviewGame);
 // ---------- Light / dark mode ----------
 
 initTheme($("theme-btn"));
+initSoundButton($("sound-btn"));
 markDailyNav();
 
 // ---------- Start ----------

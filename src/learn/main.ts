@@ -9,6 +9,7 @@ import "../style.css";
 import "./learn.css";
 
 import { initTheme } from "../theme";
+import { initSoundButton, playMoveSound, playSound } from "../sound";
 import { choosePromotion, isPromotion } from "../promotion";
 import { describePiece, hangingPieces } from "../facts";
 import { LESSONS, UNITS, findLesson } from "./curriculum";
@@ -23,6 +24,7 @@ const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const root = document.getElementById("learn")!;
 
 initTheme(document.getElementById("theme-btn")!);
+initSoundButton(document.getElementById("sound-btn")!);
 
 // ---------- Small DOM helpers ----------
 
@@ -358,6 +360,7 @@ function quizStep(step: QuizStep) {
         opts.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = true));
         setFeedback("ok", opt.why);
         setStatus("Correct!", "ok");
+        playSound("success");
         completeStep();
         setActions(nextButton());
       } else {
@@ -365,6 +368,7 @@ function quizStep(step: QuizStep) {
         b.disabled = true;
         setFeedback("bad", opt.why);
         setStatus("Not quite. Try another answer", "bad");
+        playSound("wrong");
       }
     });
     opts.append(b);
@@ -429,6 +433,7 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
 
   const solved = (helped: boolean) => {
     board!.set({ movable: { color: undefined, dests: new Map() }, check: chess.inCheck() });
+    if (!helped) setTimeout(() => playSound("success"), 150);
     if (hooks.onSolved) return hooks.onSolved(helped, mistakes, hintsUsed);
     setStatus(helped ? "Solution shown" : "Solved!", "ok");
     setFeedback("ok", helped ? `Here's the answer. ${step.success}` : step.success);
@@ -449,6 +454,7 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
       if (i >= step.solution.length) return solved(true);
       const m = playUci(chess, alternatives(step.solution[i])[0])!;
       board!.move(m.from as Key, m.to as Key);
+      playMoveSound(m, { check: chess.inCheck() });
       board!.set({ fen: chess.fen(), check: chess.inCheck() });
       i++;
       setTimeout(playNext, 800);
@@ -487,6 +493,7 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
           }
           const m = playUci(chess, from + to + promo);
           if (!m) return yourTurn();
+          playMoveSound(m, { check: chess.inCheck() });
           if (m.promotion) board!.set({ fen: chess.fen() });
           if (isAccepted(step, ply, moveToUci(m), chess)) {
             if (ply >= step.solution.length - 1 || (step.goal === "mate" && chess.isCheckmate())) return solved(false);
@@ -498,6 +505,7 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
               if (token !== stepToken) return;
               const reply = playUci(chess, step.solution[ply])!;
               board!.move(reply.from as Key, reply.to as Key);
+              playMoveSound(reply, { check: chess.inCheck() });
               board!.set({ fen: chess.fen(), check: chess.inCheck() });
               ply++;
               yourTurn();
@@ -509,6 +517,7 @@ function moveStep(step: MoveStep, hooks: MoveHooks = {}) {
           hooks.onMistake?.();
           board!.set({ movable: { color: undefined, dests: new Map() }, check: chess.inCheck() });
           const note = wrongNote(step, chess, m.san, ply === 0 ? step.wrong?.[moveToUci(m)] : undefined);
+          setTimeout(() => playSound("wrong"), 120);
           setFeedback("bad", mistakes >= 2 && !step.wrong?.[moveToUci(m)] ? `${note}\n\n**Hint:** ${step.hint}` : note);
           setStatus("Not this time. Try again", "bad");
           setTimeout(() => {
@@ -570,11 +579,13 @@ function collectStep(step: CollectStep) {
           if (token !== stepToken) return;
           const m = playUci(chess, orig + dest);
           if (!m) return yourTurn();
+          playMoveSound(m);
           moves++;
           chess = whiteAgain(chess);
           if (blackPieceCount(chess) === 0) {
             board!.set({ fen: chess.fen(), movable: { color: undefined, dests: new Map() } });
             setStatus(`Done in ${moves} move${moves === 1 ? "" : "s"}`, "ok");
+            setTimeout(() => playSound("success"), 150);
             const extra = best !== null && moves > best ? `\n\nYou used ${moves} moves. It can be done in ${best}. Want to try for that?` : "";
             setFeedback("ok", step.success + extra);
             completeStep();
