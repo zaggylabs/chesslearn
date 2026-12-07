@@ -46,8 +46,8 @@ export function saveCoachSettings(url: string, code: string) {
 }
 
 export async function explainMove(req: CoachRequest, signal?: AbortSignal): Promise<CoachExplanation> {
+  // Empty means "this website": the Pages Function at /api/explain.
   const base = getCoachUrl();
-  if (!base) throw new Error("The AI coach is not connected yet. Open Settings and add your Worker URL.");
   const headers: Record<string, string> = { "content-type": "application/json" };
   const code = getAccessCode();
   if (code) headers["x-access-code"] = code;
@@ -58,6 +58,11 @@ export async function explainMove(req: CoachRequest, signal?: AbortSignal): Prom
     signal,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `The coach returned an error (${res.status}).`);
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 405) {
+      throw new Error("The AI coach isn't reachable here. If you're running locally, start the Worker and set its URL in Settings.");
+    }
+    throw new Error(data.error || `The coach returned an error (${res.status}).`);
+  }
   return data as CoachExplanation;
 }

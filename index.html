@@ -48,11 +48,11 @@
       <form method="dialog">
         <h2>Settings</h2>
         <label>
-          Coach URL (your Cloudflare Worker)
-          <input id="coach-url" type="url" placeholder="https://chesslearn-coach.yourname.workers.dev" />
+          Coach URL (leave empty to use this website's built-in coach)
+          <input id="coach-url" type="url" placeholder="Leave empty, or e.g. http://localhost:8787" />
         </label>
         <label>
-          Access code (only if you set ACCESS_CODE on the Worker)
+          Access code (the ACCESS_CODE secret you set in Cloudflare)
           <input id="access-code" type="password" autocomplete="off" />
         </label>
         <label>

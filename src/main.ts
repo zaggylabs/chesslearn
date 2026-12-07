@@ -280,7 +280,7 @@ function renderVerdict(req: CoachRequest) {
   }
   const ai = el("div", "ai");
   ai.id = "ai";
-  ai.append(el("p", "muted", getCoachUrl() ? "Your coach is writing an explanation…" : "Connect the AI coach in Settings to get a written explanation. The facts below come from the engine."));
+  ai.append(el("p", "muted", "Your coach is writing an explanation…"));
   box.append(ai);
 }
 
@@ -315,7 +315,6 @@ function renderExplanation(x: CoachExplanation) {
 }
 
 function requestExplanation(req: CoachRequest, myGame: number) {
-  if (!getCoachUrl()) return;
   coachAbort?.abort();
   coachAbort = new AbortController();
   explainMove(req, coachAbort.signal)
