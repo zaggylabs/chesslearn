@@ -11,6 +11,7 @@ import { markDailyNav } from "./learn/dailyNav";
 import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
 import { buildMoveFacts, lineToSan } from "./facts";
+import { buildHint, type Hint } from "./hint";
 import { choosePromotion, isPromotion, type PromoPiece } from "./promotion";
 import {
   explainMove,
@@ -42,6 +43,14 @@ interface PlyRecord {
   verdict?: Verdict;
 }
 const history: PlyRecord[] = [];
+
+// Hint state (see "Hints" below).
+let hintLevel = 0;
+let hintFen: string | null = null;
+let hint: Hint | null = null;
+const hintBtn = $<HTMLButtonElement>("hint");
+const hintNote = $("hint-note");
+const HINT_LABELS = ["💡 Hint", "💡 Which piece?", "💡 Show move", "💡 Show move"];
 
 const board: Api = Chessground($("board"), {
   orientation: "white",
@@ -130,6 +139,7 @@ function clearPremoves() {
 }
 
 function syncBoard(lastMove?: [string, string]) {
+  if (hintFen !== chess.fen() && (hintFen || !hintNote.hidden)) resetHint();
   const over = chess.isGameOver();
   const myTurn = !busy && !over && chess.turn() === playerColor[0];
   // With premoves on, you can plan moves while the opponent is to move.
@@ -687,6 +697,57 @@ window.addEventListener("pointerup", (e) => {
   rightDown = null;
   if (moved < 6) clearPremoves();
 });
+
+// ---------- Hints ----------
+// Three presses: the idea, then the piece, then the move. Built from Stockfish's
+// best line and board facts only.
+
+
+function resetHint() {
+  hintLevel = 0;
+  hintFen = null;
+  hint = null;
+  hintNote.hidden = true;
+  hintBtn.textContent = HINT_LABELS[0];
+  hintBtn.disabled = false;
+  board.setAutoShapes([]);
+}
+
+async function showHint() {
+  const myTurn = !busy && !chess.isGameOver() && chess.turn() === playerColor[0];
+  if (!myTurn) {
+    hintNote.hidden = false;
+    hintNote.textContent = chess.isGameOver() ? "The game is over." : "Wait for your turn, then ask for a hint.";
+    return;
+  }
+  const fen = chess.fen();
+  if (hintFen !== fen || !hint) {
+    hintNote.hidden = false;
+    hintNote.textContent = "Thinking about a hint…";
+    let a = await (pendingBefore ?? judge.analyse(fen, { depth, multiPv: 3 }));
+    if (a.fen !== fen) a = await judge.analyse(fen, { depth, multiPv: 3 });
+    if (chess.fen() !== fen) return;
+    const best = a.lines[0];
+    hint = best ? buildHint(fen, best.pv, best.score) : null;
+    hintFen = fen;
+    hintLevel = 0;
+    if (!hint) {
+      hintNote.textContent = "No hint available here.";
+      return;
+    }
+  }
+  hintLevel = Math.min(hintLevel + 1, 3);
+  const h = hint!;
+  const lines = [h.idea, h.piece, h.move].slice(0, hintLevel);
+  hintNote.hidden = false;
+  hintNote.textContent = lines.join(" ");
+  if (hintLevel === 2) board.setAutoShapes([{ orig: h.from, brush: "green" }]);
+  if (hintLevel === 3) board.setAutoShapes([{ orig: h.from, dest: h.to, brush: "green" }]);
+  hintBtn.textContent = HINT_LABELS[hintLevel];
+  hintBtn.disabled = hintLevel >= 3;
+}
+
+hintBtn.addEventListener("click", showHint);
 
 // ---------- Light / dark mode ----------
 

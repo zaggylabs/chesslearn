@@ -656,3 +656,12 @@ cg-board square.premove-dest.oc { background: radial-gradient(transparent 0%, tr
    (chessground's default offsets them by 24px, which is a whole square on phones). */
 .cg-wrap coords.files { left: 0; bottom: 1px; width: 100%; text-align: right; }
 .cg-wrap coords.files coord { flex: 1 1 0; padding-right: 0.28em; }
+
+/* Hint note under the board */
+.hint-note {
+  margin: -0.4rem 0.25rem 0.9rem 1.6rem;
+  font-size: 0.88rem;
+  color: var(--text-2);
+}
+.hint-note::before { content: "💡 "; }
+@media (max-width: 900px) { .hint-note { order: 2; margin: -0.5rem 0.25rem 0 1.6rem; } }
