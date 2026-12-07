@@ -58,9 +58,9 @@ describe("buildMoveFacts", () => {
     expect(f.san).toBe("Qg4");
     const text = f.facts.join("\n");
     expect(text).toContain("queen on g4 is undefended");
-    expect(text).toContain("best reply for your opponent is Bxg4");
-    expect(text).toContain("you lose 9 points");
-    expect(text).toContain("best move here was Nf3");
+    expect(text).toContain("strongest reply is Bxg4");
+    expect(text).toContain("lost 9 points");
+    expect(text).toContain("A stronger move was Nf3");
   });
 
   it("notices a missed free piece", () => {
@@ -92,5 +92,29 @@ describe("scores", () => {
     expect(scoreToCp({ mate: 0 })).toBeLessThan(-9000);
     expect(formatScore({ cp: 130 })).toBe("+1.3");
     expect(formatScore({ mate: -3 })).toBe("-M3");
+  });
+});
+
+describe("teaching facts", () => {
+  it("settles an even trade and spots doubled pawns (Ruy Lopez exchange)", () => {
+    const fen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
+    const f = buildMoveFacts({ fenBefore: fen, moveUci: "b5c6", bestMoveUci: "b5a4", bestLine: ["b5a4", "g8f6"], replyLine: ["d7c6", "e1g1"] });
+    const text = f.facts.join("\n");
+    expect(text).toContain("an even trade");
+    expect(text).toContain("doubled pawns on the c-file");
+    expect(text).toContain("bishop pair");
+    expect(text).not.toMatch(/ahead by 3/);
+  });
+
+  it("names the double attack behind a refutation", () => {
+    const fen = "r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+    const f = buildMoveFacts({
+      fenBefore: fen, moveUci: "f3e5", bestMoveUci: "f3d4", bestLine: ["f3d4", "e5d4"],
+      replyLine: ["d8g5", "c4f7", "e8d8", "e1g1", "g5e5"],
+    });
+    const text = f.facts.join("\n");
+    expect(text).toContain("double attack");
+    expect(text).toContain("knight on e5");
+    expect(text).toMatch(/lost 1 point/);
   });
 });

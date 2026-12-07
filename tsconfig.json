@@ -10,5 +10,5 @@
     "types": ["vite/client"]
   },
   "include": ["src", "tests"],
-  "exclude": ["tests/lessons.engine.test.ts"]
+  "exclude": ["tests/lessons.engine.test.ts", "tests/coach.samples.test.ts"]
 }

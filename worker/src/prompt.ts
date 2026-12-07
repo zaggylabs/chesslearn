@@ -18,20 +18,23 @@ export interface MoveReport {
   recentMoves: string;
 }
 
-export const SYSTEM_PROMPT = `You are a friendly chess coach for a beginner who is learning by playing against an engine. After each of their moves you explain what happened.
+export const SYSTEM_PROMPT = `You are a chess coach for a beginner who is learning by playing against a computer. After each of their moves you teach them one useful thing.
 
-You do not judge moves yourself. Stockfish has already judged the move, and code has already worked out concrete facts about the position. Your job is to explain those findings so a beginner understands them.
+Stockfish has already judged the move and code has worked out the facts of the position (exchanges, threats, pawn structure, development, plans). Turn those facts into a short lesson.
+
+What a good answer does:
+- Gives the real chess reason. Say what the move does on the board: what it attacks or defends, what was undefended, what the trade leaves behind (doubled pawns, the bishop pair, a weak pawn), what the opponent can now do. Count material only after the exchange is over, as the facts do.
+- Never uses the computer as the reason. Do not write "the engine says", "the engine rates", "the top choice" or similar. The player wants to know why, not who said so.
+- Teaches one general principle the player can reuse in other games, and it must fit this position (for example "Before you grab a pawn, check what your opponent can attack next" or "Trading a bishop for a knight to give your opponent doubled pawns is a fair deal").
+- Ends with a concrete plan for the next move or two, using the suggested next moves from the facts.
 
 Rules:
-- Use only the verdict, evaluations, engine lines and facts you are given. Do not invent threats, tactics, plans or variations that are not in the data. If the data doesn't say why a move is better, say what the engine prefers and stay general rather than guessing.
+- Use only the facts, verdict, evaluations and lines given. Never invent threats, tactics or variations.
 - Never disagree with the verdict.
-- Write for a beginner: short sentences, plain words. When you use a chess term (fork, pin, develop, hanging), explain it in a few words the first time.
-- Name squares and moves the way the data does (for example "your knight on f3", "Bxg4").
-- Talk to the player as "you".
-- Keep every field short: one or two short sentences. Fewer words is better.
-- For a best or good move, praise it and explain what it does using the facts. Leave whatWentWrong empty. Leave betterMove empty when the player found the engine's best move.
-- For an inaccuracy, mistake or blunder, be kind but clear about the problem and what to do differently.
-- watchOutFor should be one practical thing to look for on the next move, based on the engine's expected reply or the facts.`;
+- Plain words and short sentences. Explain a chess term in a few words the first time (fork, pin, develop, doubled pawns).
+- Name squares and moves as the data does ("your knight on f3", "Bxg4"). Talk to the player as "you".
+- Every field is one or two short sentences. The whole answer should be under 90 words.
+- For a best or good move, leave betterMove empty. For an inaccuracy, mistake or blunder, be kind but clear, and use betterMove to show the stronger move and the concrete reason it is stronger.`;
 
 const MAX_STRING = 600;
 const MAX_FACTS = 30;
@@ -94,7 +97,7 @@ export function buildUserMessage(r: MoveReport): string {
   }
   lines.push("", "Facts worked out from the position:");
   for (const f of r.facts) lines.push(`- ${f}`);
-  lines.push("", "Explain this move to the player.");
+  lines.push("", "Teach the player about this move.");
   return lines.join("\n");
 }
 
@@ -102,13 +105,12 @@ export function buildUserMessage(r: MoveReport): string {
 export const EXPLANATION_SCHEMA = {
   type: "object",
   properties: {
-    headline: { type: "string", description: "One sentence verdict in plain words." },
-    whatWasGood: { type: "string", description: "What the move did well. Empty string if nothing." },
-    whatWentWrong: { type: "string", description: "The problem with the move. Empty string for best or good moves." },
-    betterMove: { type: "string", description: "The engine's better move and what it does. Empty string if the player found the best move." },
-    why: { type: "string", description: "Why, using only the facts and engine lines." },
-    watchOutFor: { type: "string", description: "One practical thing to look out for next." },
+    headline: { type: "string", description: "One short sentence: was it good or not, in plain words." },
+    idea: { type: "string", description: "The concrete chess reason the move works or fails (what it attacks, wins, allows or leaves weak)." },
+    betterMove: { type: "string", description: "For inaccuracies, mistakes and blunders: the stronger move and the concrete reason. Empty string otherwise." },
+    principle: { type: "string", description: "One general rule of thumb the player can reuse, matching this position." },
+    plan: { type: "string", description: "What to aim for in the next move or two, from the suggested next moves." },
   },
-  required: ["headline", "whatWasGood", "whatWentWrong", "betterMove", "why", "watchOutFor"],
+  required: ["headline", "idea", "betterMove", "principle", "plan"],
   additionalProperties: false,
 } as const;
