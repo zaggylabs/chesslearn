@@ -314,7 +314,15 @@ function renderExplanation(x: CoachExplanation) {
   }
 }
 
+let lastRequest: { req: CoachRequest; game: number } | null = null;
+
 function requestExplanation(req: CoachRequest, myGame: number) {
+  lastRequest = { req, game: myGame };
+  const ai = $("ai");
+  if (ai) {
+    ai.innerHTML = "";
+    ai.append(el("p", "muted", "Your coach is writing an explanation…"));
+  }
   coachAbort?.abort();
   coachAbort = new AbortController();
   explainMove(req, coachAbort.signal)
@@ -400,11 +408,15 @@ $("settings-btn").addEventListener("click", () => {
   dialog.showModal();
 });
 depthInput.addEventListener("input", () => ($("depth-value").textContent = depthInput.value));
+$("settings-cancel").addEventListener("click", () => dialog.close("cancel"));
 dialog.addEventListener("close", () => {
+  // Save, and Enter pressed in any field, both close the dialog with "save".
   if (dialog.returnValue !== "save") return;
   saveCoachSettings($<HTMLInputElement>("coach-url").value, $<HTMLInputElement>("access-code").value);
   depth = Number(depthInput.value);
   localStorage.setItem("chesslearn.depth", String(depth));
+  // Retry the last explanation so a corrected access code takes effect right away.
+  if (lastRequest) requestExplanation(lastRequest.req, lastRequest.game);
 });
 
 // ---------- Start ----------
