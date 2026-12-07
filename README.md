@@ -67,10 +67,7 @@ Then open **Settings** in the app and set the Coach URL to `http://localhost:878
 
 ### 1. The Worker (AI coach)
 
-1. In `worker/wrangler.toml`, set `name` to the name of the Worker you created, and add your Pages URL to `ALLOWED_ORIGINS`, for example:
-   ```toml
-   ALLOWED_ORIGINS = "https://chesslearn.pages.dev,http://localhost:5173"
-   ```
+1. In `worker/wrangler.toml`, set `name` to the name of the Worker you created. `ALLOWED_ORIGINS` already lists `https://chesslearn.pages.dev` and its preview builds (`https://*.chesslearn.pages.dev`); change it if your Pages site has a different address.
 2. Deploy it:
    ```bash
    cd worker
@@ -96,7 +93,7 @@ Settings you can change in `wrangler.toml` under `[vars]`:
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated sites allowed to call the Worker |
+| `ALLOWED_ORIGINS` | `https://chesslearn.pages.dev`, its previews, and localhost | Comma-separated sites allowed to call the Worker. `https://*.example.com` matches subdomains |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | The Claude model that writes explanations |
 
 Check it works by opening `https://<your-worker>.workers.dev/health`. You should see `{"ok":true,...}`.

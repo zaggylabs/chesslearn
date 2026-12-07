@@ -7,8 +7,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 # Comma-separated list of sites allowed to call this Worker.
-# Add your Cloudflare Pages URL here, e.g. "https://chesslearn.pages.dev,http://localhost:5173"
-ALLOWED_ORIGINS = "http://localhost:5173"
+# "https://*.chesslearn.pages.dev" also allows Pages preview builds of branches and PRs.
+ALLOWED_ORIGINS = "https://chesslearn.pages.dev,https://*.chesslearn.pages.dev,http://localhost:5173"
 # Claude model used for explanations.
 CLAUDE_MODEL = "claude-opus-5-5"
 

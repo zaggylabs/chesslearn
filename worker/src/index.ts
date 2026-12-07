@@ -3,6 +3,7 @@
 // to explain it in beginner-friendly language. The API key lives only here, as a
 // Worker secret, and never reaches the browser.
 import Anthropic from "@anthropic-ai/sdk";
+import { originAllowed } from "./origin";
 import { buildUserMessage, EXPLANATION_SCHEMA, parseReport, SYSTEM_PROMPT } from "./prompt";
 
 export interface Env {
@@ -12,11 +13,15 @@ export interface Env {
   CLAUDE_MODEL?: string;
 }
 
+function allowedList(env: Env): string[] {
+  return (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+
 function corsHeaders(origin: string | null, env: Env): Record<string, string> {
-  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const ok = origin && (allowed.includes("*") || allowed.includes(origin));
+  const allowed = allowedList(env);
+  const ok = originAllowed(origin, allowed);
   return {
-    "access-control-allow-origin": ok ? origin : allowed[0] ?? "",
+    "access-control-allow-origin": ok && origin ? origin : "null",
     "access-control-allow-methods": "POST, OPTIONS",
     "access-control-allow-headers": "content-type, x-access-code",
     "access-control-max-age": "86400",
@@ -45,8 +50,7 @@ export default {
     if (request.method !== "POST") return json({ error: "Use POST." }, 405, cors);
 
     // Only allow listed sites. (Browsers always send Origin on cross-site POSTs.)
-    const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim());
-    if (!allowed.includes("*") && (!origin || !allowed.includes(origin))) {
+    if (!originAllowed(origin, allowedList(env))) {
       return json({ error: "This site is not allowed to use the coach. Add it to ALLOWED_ORIGINS." }, 403, cors);
     }
     if (env.ACCESS_CODE && request.headers.get("x-access-code") !== env.ACCESS_CODE) {
