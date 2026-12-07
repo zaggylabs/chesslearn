@@ -9,7 +9,36 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   ACCESS_CODE?: string;
   ALLOWED_ORIGINS?: string;
+  /** Optional model override, e.g. "claude-sonnet-5-5". Set it in Cloudflare (Pages > Settings > Variables). */
+  MODEL?: string;
+  /** Older name for MODEL, still honoured. */
   CLAUDE_MODEL?: string;
+}
+
+/** Cheapest model that explains given facts well. */
+export const DEFAULT_MODEL = "claude-haiku-5-5";
+
+/** Request body for the Messages API. Haiku gets no thinking and no server-side fallback (it rejects `fallbacks`). */
+export function claudeRequest(env: Env, system: string, user: string, schema: unknown) {
+  const model = (env.MODEL || env.CLAUDE_MODEL || DEFAULT_MODEL).trim();
+  const haiku = model.includes("haiku");
+  const body: Record<string, unknown> = {
+    model,
+    max_tokens: 1200,
+    output_config: { effort: "low", format: { type: "json_schema", schema } },
+    system,
+    messages: [{ role: "user", content: user }],
+  };
+  const headers: Record<string, string> = {};
+  if (haiku) {
+    // Explaining given facts needs no extended thinking; skipping it saves output tokens.
+    body.thinking = { type: "disabled" };
+  } else {
+    // Re-run on Anthropic's recommended fallback model if a safety classifier declines.
+    body.fallbacks = "default";
+    headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
+  }
+  return { model, body, headers };
 }
 
 function allowedList(env: Env): string[] {
@@ -80,6 +109,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
   // Plain fetch to the Claude Messages API. Cloudflare Pages can bundle Functions
   // without running `npm install`, so this file must not depend on npm packages.
+  const claudeReq = claudeRequest(env, SYSTEM_PROMPT, buildUserMessage(report), EXPLANATION_SCHEMA);
   let res: Response;
   try {
     res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -88,21 +118,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         "content-type": "application/json",
         "x-api-key": env.ANTHROPIC_API_KEY,
         "anthropic-version": "2023-06-01",
-        // Re-run on Anthropic's recommended fallback model if a safety classifier declines.
-        "anthropic-beta": "server-side-fallback-2026-07-01",
+        ...claudeReq.headers,
       },
-      body: JSON.stringify({
-        model: env.CLAUDE_MODEL || "claude-opus-5-5",
-        max_tokens: 4000,
-        fallbacks: "default",
-        // Explaining given facts is light work, so keep thinking short for fast replies.
-        output_config: {
-          effort: "low",
-          format: { type: "json_schema", schema: EXPLANATION_SCHEMA },
-        },
-        system: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: buildUserMessage(report) }],
-      }),
+      body: JSON.stringify(claudeReq.body),
     });
   } catch {
     return json({ error: "Could not reach the Claude API." }, 502, cors);
