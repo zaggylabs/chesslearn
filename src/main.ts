@@ -8,6 +8,7 @@ import "./style.css";
 import { initTheme } from "./theme";
 import { initSoundButton, playMoveSound } from "./sound";
 import { markDailyNav } from "./learn/dailyNav";
+import { clearResult, showResult, type GameResult } from "./celebrate";
 
 import { Engine, type Analysis, type Score } from "./engine";
 import { classify, describeScore, flip, formatScore, scoreToCp, winPct, type Verdict } from "./analysis";
@@ -208,6 +209,27 @@ function gameOverText(): string | null {
   return null;
 }
 
+function gameResult(): GameResult | null {
+  if (chess.isCheckmate()) return chess.turn() === playerColor[0] ? "loss" : "win";
+  if (chess.isGameOver()) return "draw";
+  return null;
+}
+
+/** Celebrate a win, commiserate a loss: shown once, right after the final move. */
+function announceResult() {
+  const result = gameResult();
+  if (!result) return;
+  const msg =
+    result === "win"
+      ? "Checkmate! Great job. Want to try a harder level?"
+      : result === "loss"
+        ? "Your opponent won this one. Review the game to see where it turned."
+        : (gameOverText() ?? "The game is a draw.");
+  showResult(document.querySelector(".board-frame") as HTMLElement, result, msg, {
+    playAgain: () => newGame(playerColor),
+  });
+}
+
 function renderMoves() {
   const grid = $("moves");
   grid.innerHTML = "";
@@ -393,6 +415,7 @@ async function onUserMove(from: Square, to: Square, premovePromotion?: PromoPiec
     busy = false;
     syncBoard([from, to]);
     setStatus(over);
+    announceResult();
     return;
   }
   setStatus("Opponent is thinking…");
@@ -433,6 +456,7 @@ async function opponentMove(myGame: number) {
   const over = gameOverText();
   if (over) {
     setStatus(over);
+    announceResult();
     return;
   }
   setStatus("Your move.");
@@ -634,6 +658,7 @@ function requestExplanation(req: CoachRequest, myGame: number) {
 
 async function newGame(color: "white" | "black") {
   gameId++;
+  clearResult();
   reviewing = false;
   document.documentElement.classList.toggle("focus", focusOn);
   coachAbort?.abort();
@@ -673,6 +698,7 @@ function takeBack() {
     if (last.color === playerColor[0]) break;
   }
   gameId++;
+  clearResult();
   syncBoard();
   renderMoves();
   setStatus("Your move.");

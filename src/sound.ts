@@ -4,7 +4,7 @@
 // On/off is remembered in localStorage ("chesslearn.sound").
 import type { Move } from "chess.js";
 
-export type SoundKind = "move" | "capture" | "check" | "castle" | "promote" | "end" | "success" | "wrong";
+export type SoundKind = "move" | "capture" | "check" | "castle" | "promote" | "end" | "success" | "wrong" | "win" | "lose";
 
 const KEY = "chesslearn.sound";
 let enabled = localStorage.getItem(KEY) !== "off";
@@ -111,6 +111,20 @@ export function playSound(kind: SoundKind) {
       chime(c, t + 0.14, 659, { length: 0.7 });
       chime(c, t + 0.28, 784, { length: 0.9 });
       break;
+    case "win":
+      // Little rising fanfare.
+      chime(c, t, 523, { length: 0.25 });
+      chime(c, t + 0.12, 659, { length: 0.25 });
+      chime(c, t + 0.24, 784, { length: 0.25 });
+      chime(c, t + 0.36, 1047, { gain: 0.14, length: 1.0 });
+      chime(c, t + 0.36, 784, { gain: 0.08, length: 1.0 });
+      break;
+    case "lose":
+      // Gentle falling notes, not a harsh buzzer.
+      chime(c, t, 440, { gain: 0.09, length: 0.4 });
+      chime(c, t + 0.22, 392, { gain: 0.09, length: 0.4 });
+      chime(c, t + 0.44, 330, { gain: 0.09, length: 0.9 });
+      break;
     case "success":
       chime(c, t, 784, { length: 0.4 });
       chime(c, t + 0.1, 1175, { length: 0.6 });
@@ -125,8 +139,8 @@ export function playSound(kind: SoundKind) {
 /** The right sound for a move that was just played (`check`/`over` describe the position after it). */
 export function playMoveSound(move: Pick<Move, "captured" | "promotion" | "flags">, opts: { check?: boolean; over?: boolean } = {}) {
   if (opts.over) {
+    // The win/lose/draw sound comes with the end-of-game card (celebrate.ts).
     playSound(move.captured ? "capture" : "move");
-    setTimeout(() => playSound("end"), 180);
     return;
   }
   if (opts.check) playSound("check");
